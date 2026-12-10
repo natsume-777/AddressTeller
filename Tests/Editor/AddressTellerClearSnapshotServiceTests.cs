@@ -2,7 +2,9 @@ using System;
 using System.IO;
 using System.Linq;
 using NUnit.Framework;
+using UnityEditor;
 using UnityEditor.AddressableAssets.Settings;
+using UnityEngine;
 
 namespace AddressTeller.Editor.Tests
 {
@@ -48,6 +50,36 @@ namespace AddressTeller.Editor.Tests
 
             if (Directory.Exists(_tempRoot))
                 Directory.Delete(_tempRoot, true);
+
+            if (AssetDatabase.IsValidFolder(RealAssetFolder))
+                AssetDatabase.DeleteAsset(RealAssetFolder);
+        }
+
+        private const string TestRootFolder = "Assets/_AddressTellerTestTemp";
+        private const string RealAssetFolder = TestRootFolder + "/ClearSnapshotReal";
+
+        /// <summary>
+        /// 実在するプレハブを作って GUID を返す。Restore は存在しないアセットの GUID を復元せずスキップする
+        /// 仕様のため、完全復元を見るこのテストは実在 GUID を使う。
+        /// </summary>
+        private static string RealGuid(string name)
+        {
+            if (!AssetDatabase.IsValidFolder(TestRootFolder))
+                AssetDatabase.CreateFolder("Assets", "_AddressTellerTestTemp");
+            if (!AssetDatabase.IsValidFolder(RealAssetFolder))
+                AssetDatabase.CreateFolder(TestRootFolder, "ClearSnapshotReal");
+
+            var path = $"{RealAssetFolder}/{name}.prefab";
+            var go = new GameObject(name);
+            try
+            {
+                PrefabUtility.SaveAsPrefabAsset(go, path);
+            }
+            finally
+            {
+                UnityEngine.Object.DestroyImmediate(go);
+            }
+            return AssetDatabase.AssetPathToGUID(path);
         }
 
         private string ClearFolder => Path.Combine(_tempRoot, "Clear");
@@ -103,12 +135,14 @@ namespace AddressTeller.Editor.Tests
         [Test]
         public void Clear_Then_RestoreExact_FullyReconstructsOriginalState()
         {
-            var entryA = _settings.CreateOrMoveEntry("guid1", _groupA);
+            var guid1 = RealGuid("ClearA");
+            var guid2 = RealGuid("ClearB");
+            var entryA = _settings.CreateOrMoveEntry(guid1, _groupA);
             entryA.SetAddress("Foo");
             entryA.SetLabel("preload", true);
             entryA.SetLabel("ui", true);
 
-            var entryB = _settings.CreateOrMoveEntry("guid2", _groupB);
+            var entryB = _settings.CreateOrMoveEntry(guid2, _groupB);
             entryB.SetAddress("Bar");
 
             var before = AddressTellerSnapshotService.Capture(_settings);
@@ -117,8 +151,8 @@ namespace AddressTeller.Editor.Tests
             Assert.IsNull(saveError);
 
             AddressTellerClearService.Clear(_settings, ClearScope.All);
-            Assert.IsNull(_settings.FindAssetEntry("guid1"));
-            Assert.IsNull(_settings.FindAssetEntry("guid2"));
+            Assert.IsNull(_settings.FindAssetEntry(guid1));
+            Assert.IsNull(_settings.FindAssetEntry(guid2));
 
             Assert.IsTrue(AddressTellerSnapshotService.LoadFromFile(savedPath, out var loaded, out var loadError));
             Assert.IsNull(loadError);

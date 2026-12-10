@@ -106,7 +106,11 @@ namespace AddressTeller.Editor
             sb.Append($"Address \"{address}\" is used by {assets.Count} assets:");
             foreach (var asset in assets)
             {
-                var displayPath = string.IsNullOrEmpty(asset.Path) ? "(path could not be resolved)" : asset.Path;
+                // 存在しないアセットは GUIDToAssetPath が旧パスを返したり空を返したりするため、パス有無ではなく
+                // 存在判定で見分ける（パスが引けない GUID は存在判定でも Missing になる）。
+                var displayPath = MissingAssetGuid.IsMissing(asset.Guid)
+                    ? "(asset no longer exists — remove with Tools/AddressTeller/Remove Entries for Missing Assets...)"
+                    : asset.Path;
                 sb.Append($"\n  {displayPath} (guid={asset.Guid})");
             }
 

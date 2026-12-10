@@ -155,6 +155,8 @@
 - **Restore Snapshot (Exact)**: スナップショットの内容に書き戻し、スナップショットにないラベルは剥がして完全一致させます。
 - **Compare with Current State / Compare Two Snapshots**: 追加・削除・変更を Console に出力します。
 
+Restore（および `Undo Last Apply`）は、アセットが存在しなくなったスナップショットのエントリをスキップし（存在しないアセットのエントリは作り直しません）、1件ずつ GUID つきの issue として報告します。`Undo Last Apply` の確認ダイアログはスキップされる件数を別の行で示し、Snapshot Manager の完了表示は `Restored X of N entry/entries` となります。
+
 保存先フォルダは Project Settings で変更できます（既定値: プロジェクトルート直下の `AddressTellerSnapshots/`、Assets 外）。チームで共有するプロジェクトデータではなくローカルの安全網であるため、通常はバージョン管理へコミットする必要はありません——`.gitignore`（または利用しているVCSの同等機能）に追加しておくことを推奨します。特定のスナップショット（例: リスクのあるルール変更前の動作確認済み状態）をチームで共有したい場合は、フォルダ全体ではなく該当ファイルだけを意図的にコミットしてください。
 
 ### 自動セーフティスナップショット
@@ -174,6 +176,10 @@ Project Settings で以下を設定できます：
 これは、2つのブランチがそれぞれ同じアセットを別々のグループへ追加した状態をマージが合成してしまった場合などに起こりえます。この状態では、既存の重複エントリのうちどれがそのアセットのエントリか（アドレス・ラベル・手動編集を含む）が一意に決まらず、どれが生き残る/参照されるかがルールと無関係に（たとえばグループの並び順で）決まってしまいます。グループアセットの import 時に Addressables が重複を自動で外すことがありますが、常にそうなるとは限りません。この状態になると、本来なら書き込み・削除・復元を行う入口すべて（`Apply All`・`Validate`・`Apply with Validate`・`CheckCLI`・`ApplyAllCLI`・`ApplyWithValidateCLI`・インポート時の自動適用・`Undo Last Apply`・`Clear All Addresses & Labels...`/`ClearCLI`・Snapshot Manager ウィンドウからの Restore）がこれを報告し、そのラン全体（重複しているアセットだけでなく）で一切何にも触れずに停止します——どちらのエントリを残すべきかを AddressTeller が判断する手立てがないためです。メッセージには対象アセットと、現在存在するグループ・アドレスの一覧が含まれます。
 
 直すには: 削除する前に、重複している各エントリのラベルとアドレスを控えておいてください（ルールで付与していないラベルは、エントリを消すと自力では戻りません）。そのうえで **Addressables Groups** ウィンドウを開き、メッセージに列挙された*すべて*のグループでそのアセットのエントリを選択し、まとめて削除してください（右クリック→**Remove Addressables**、続く確認ダイアログで確定）。一部だけ残して他を消そうとしないでください——このウィンドウの削除自体も、右クリックした行に関わらず、その GUID に対して先に見つかった方のエントリを削除するだけだからです。重複エントリが1件も残らなくなったら、本来所属すべきグループへ自分でアセットを登録し直すか、`Apply All` を実行してルールにエントリを作り直させてください。その後、期待したグループに収まったことを **Groups** ウィンドウで確認してから利用してください。
+
+**`DuplicateAddress` エラーの片方のアセットが存在しない。** 症状: `DuplicateAddress` のメッセージに「(asset no longer exists — remove with Tools/AddressTeller/Remove Entries for Missing Assets...)」と表示されるエントリがあり、エラーが出続ける。原因: Addressables に登録済みのアセットが `.meta` ごと削除され、同じパスに別の GUID で作り直された。旧 GUID のエントリが同じアドレスのまま Addressables に残り、AddressTeller 自身では消せません（stale エントリ掃除を ON にした `Apply All` でも消えません）。
+
+直すには `Tools/AddressTeller/Remove Entries for Missing Assets...` を実行します。AddressTeller 所有外を含む全グループを走査し、アセットが存在しなくなったエントリ（グループ・GUID・アドレス・キャッシュされたパス）を一覧にして、確認後に削除します。削除前に `SnapshotFolder/Clear/` へスナップショットを保存し、削除したエントリごとに Warning をログします。**Git LFS のファイルが未取得、ブランチ切替の途中、パッケージが未導入のときは Cancel してください**。これらは一時的にアセットへアクセスできないだけで、正当なエントリを誤って消してしまいます。誤って消した場合は、アセットが戻った後に Snapshot Manager でそのスナップショットを Restore すればエントリを戻せます（まだ存在しないアセットのエントリは Restore がスキップします）。
 
 ## サンプル
 

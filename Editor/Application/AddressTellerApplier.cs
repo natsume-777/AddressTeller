@@ -597,13 +597,15 @@ namespace AddressTeller.Editor
         /// <see cref="AssetFilter.ShouldExcludeByPath"/> はこの否定そのもの（path が null の場合の早期リターンを
         /// 除き完全に同値）なので、そのまま流用している。
         /// ただし <see cref="AddressableAssetEntry.AssetPath"/> が空文字のエントリは対象外とする。GUID から
-        /// パスが引けない（<c>AssetDatabase.GUIDToAssetPath</c> が空文字を返す）ケースには、本当に資産が
-        /// 削除された場合だけでなく、LFS 未取得・ブランチ切替中・パッケージ未導入・インポート途中など
-        /// 「一時的に解決できないだけで資産自体は存在する（または後で存在するようになる）」ケースが多く含まれる。
-        /// これらを構造的なパス無効（拡張子・Editor フォルダ等）と同列に扱って削除すると、正当なエントリを
-        /// 誤って消してしまう。資産が本当に削除された場合の追従は <see cref="RemoveEntryForDeletedAsset"/>
-        /// （GUID の削除通知を起点にする別経路）に任せ、このメソッドはパスが引けているのに構造的に無効な
-        /// ケースだけを対象にする。
+        /// パスが引けない（<c>AssetDatabase.GUIDToAssetPath</c> が空文字を返す）ケースには、LFS 未取得・
+        /// ブランチ切替中・パッケージ未導入・インポート途中など「一時的に解決できないだけで資産自体は存在する
+        /// （または後で存在するようになる）」ケースが多く含まれる。これらを構造的なパス無効（拡張子・Editor
+        /// フォルダ等）と同列に扱って削除すると、正当なエントリを誤って消してしまう。
+        /// なお削除済みの資産でも AssetPath が空になるとは限らない（GUIDToAssetPath が旧パスを返し続ける、
+        /// エントリが旧パスをキャッシュし続ける、ことがある）。資産が本当に削除された場合の追従は
+        /// <see cref="RemoveEntryForDeletedAsset"/>（GUID の削除通知を起点にする別経路）と、
+        /// 利用者が確認して実行する Remove Entries for Missing Assets メニューに任せ、このメソッドは
+        /// パスが引けているのに構造的に無効なケースだけを対象にする。
         /// Apply（<see cref="StaleRemovalPlan"/> への登録）と Predict（dry-run）の両方から共有する読み取り専用ステップ。
         /// </summary>
         internal static List<AddressableAssetEntry> FindInvalidPathManagedEntries(

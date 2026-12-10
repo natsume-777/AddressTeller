@@ -162,11 +162,17 @@ namespace AddressTeller.Editor
             var removable = diff.Removed.Where(e => ownedGroups.Contains(e.GroupName)).ToList();
             var keptCount = diff.Removed.Count - removable.Count;
 
+            // Restore は存在しないアセットなどをスキップするため、スキップされる分は件数に含めず別に示す。
+            var skippedAdded = AddressTellerSnapshotService.CountSkippedOnRestore(diff.Added, settings);
+            var skippedChanged = AddressTellerSnapshotService.CountSkippedOnRestore(diff.Changed.Select(c => c.After), settings);
+            var skippedCount = skippedAdded + skippedChanged;
+
             var message =
                 $"Restore state before the last Apply ({Path.GetFileName(path)}).\n\n" +
-                $"Entries to add: {diff.Added.Count}\n" +
+                $"Entries to add: {diff.Added.Count - skippedAdded}\n" +
                 $"Entries to remove: {removable.Count}\n" +
-                $"Entries to change: {diff.Changed.Count}\n\n" +
+                $"Entries to change: {diff.Changed.Count - skippedChanged}\n\n" +
+                (skippedCount > 0 ? $"{skippedCount} entry/entries will be skipped (asset no longer exists, or the group is missing).\n\n" : "") +
                 (keptCount > 0 ? $"{keptCount} entry/entries in unowned groups will be kept.\n\n" : "") +
                 // ルールの Configure() が1件でも失敗していると ownedGroups が不完全な可能性がある
                 // （本来所有しているはずのグループが「未検出」として扱われうる）ことをユーザーに明示する。

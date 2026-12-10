@@ -372,13 +372,16 @@ namespace AddressTeller.Editor
                 return;
             }
 
+            // スキップされたエントリを「復元した」件数に数えない（Restore 後は状態が変わるため事前に数える）。
+            var restoredCount = snapshot.Entries.Count - AddressTellerSnapshotService.CountSkippedOnRestore(snapshot.Entries, settings);
+
             var issues = AddressTellerSnapshotService.Restore(snapshot, settings, mode);
             foreach (var issue in issues)
                 Debug.LogWarning($"[AddressTeller] {issue}");
 
-            Debug.Log($"[AddressTeller] Snapshot restored ({mode}): {item.FileName} ({snapshot.Entries.Count} entries, {issues.Count} issue(s))");
+            Debug.Log($"[AddressTeller] Snapshot restored ({mode}): {item.FileName} ({restoredCount} of {snapshot.Entries.Count} entries, {issues.Count} issue(s))");
 
-            var summary = $"Restored {snapshot.Entries.Count} entry/entries from '{item.FileName}'.";
+            var summary = $"Restored {restoredCount} of {snapshot.Entries.Count} entry/entries from '{item.FileName}'.";
             if (issues.Count > 0)
                 summary += $"\n\n{issues.Count} issue(s) (see Console for details):\n" + string.Join("\n", issues);
 

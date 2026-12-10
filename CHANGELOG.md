@@ -8,6 +8,33 @@ While the version is `0.x`, breaking changes may land in a minor release; each o
 
 ## [Unreleased]
 
+### Added
+
+- `Tools/AddressTeller/Remove Entries for Missing Assets...` menu item. It lists the Addressables entries whose asset
+  no longer exists, across all groups (including groups AddressTeller does not own), and removes them after a
+  confirmation dialog. An asset counts as missing when `AssetDatabase.GUIDToAssetPath` returns an empty path, or when
+  `AssetPathToGUID` with `OnlyExistingAssets` returns a different GUID. Before removing anything, it saves a snapshot
+  to `SnapshotFolder/Clear/`, and it logs each removed entry as a Warning. An entry is kept if its asset has come back
+  by the time of removal. The menu aborts when the same GUID has entries in two or more groups. Use it when an asset
+  was deleted together with its `.meta` file and recreated at the same path with a new GUID: the old entry keeps the
+  same address, and the `DuplicateAddress` error does not go away on its own. Cancel the dialog if Git LFS files are
+  not fetched yet, a branch switch is in progress, or a package is not installed, since the assets may only be
+  temporarily unavailable. See [Apply & Operations: Troubleshooting](Documentation~/operations.md#troubleshooting).
+
+### Fixed
+
+- Snapshot Restore and `Undo Last Apply` no longer recreate entries for GUIDs whose asset does not exist. They used
+  to call `CreateOrMoveEntry` for such GUIDs, which created a `ReadOnly` placeholder entry when the path could not be
+  resolved, and a normal entry when the asset had only just been deleted. Such entries are now skipped and reported
+  in the issues list. This is an observable behavior change: a restore that used to bring back an entry for a
+  deleted asset now leaves it out and reports it.
+- The `Undo Last Apply` confirmation dialog counted entries that are skipped (not added or changed) in its totals.
+  The skipped count is now shown on a separate line.
+- The Snapshot Manager's Restore completion message counted skipped entries as restored. It now reads
+  `Restored X of N entry/entries`.
+- When an asset that collides on an address no longer exists, the `DuplicateAddress` message says so and points to
+  `Tools/AddressTeller/Remove Entries for Missing Assets...`.
+
 ## [0.8.0] - 2026-11-14
 
 ### Added

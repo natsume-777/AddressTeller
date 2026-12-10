@@ -108,11 +108,19 @@ namespace AddressTeller.Editor
             var duplicateAssetEntries = Detect(settings);
             if (duplicateAssetEntries.Count == 0) return false;
 
-            foreach (var duplicate in duplicateAssetEntries)
+            LogDuplicates(duplicateAssetEntries, context);
+            return true;
+        }
+
+        /// <summary>
+        /// <see cref="Detect"/> の結果を、<see cref="LogAndReturnTrueIfDuplicates"/> と同じ内容（各件の Error と
+        /// 中止のサマリ行）でログする。ログを出さずに検出だけ行った呼び出し元が、後からログを出すために使う。
+        /// </summary>
+        public static void LogDuplicates(IReadOnlyList<ValidationResult> duplicates, string context)
+        {
+            foreach (var duplicate in duplicates)
                 Debug.LogError($"[AddressTeller] {duplicate.Message}");
             Debug.LogError($"[AddressTeller] {context} aborted: the same asset has an entry in two or more Addressables groups at once. See the Console for details.");
-
-            return true;
         }
     }
 }

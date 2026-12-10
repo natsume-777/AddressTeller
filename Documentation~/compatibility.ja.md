@@ -191,7 +191,7 @@ SchemaVersion                             (System.Int32)
 **フォルダ構成**: スナップショットは `AddressTellerSettings.SnapshotFolder`（設定変更可能、既定はプロジェクトルート直下の `AddressTellerSnapshots/`）以下に書き出されます。契約上の意味を持つ予約サブフォルダが2つあります。
 
 - `SnapshotFolder/Auto/` — メニューから `Apply All` / `Apply with Validate` を実行する直前に取得される自動セーフティスナップショット。`Tools/AddressTeller/Undo Last Apply` が利用します。ローテーション対象です（`AddressTellerSettings.AutoSnapshotRetention`。実装は `AddressTellerAutoSnapshotService`）。保持件数を超えた古いファイルは自動的に削除されます。
-- `SnapshotFolder/Clear/` — `Tools/AddressTeller/Clear All Addresses & Labels...` / `ClearCLI` の実行前に取得される専用スナップショット。Auto 側のローテーション対象外であり、Clear 側自体にもローテーションの仕組みがありません（`AddressTellerClearSnapshotService`）。このフォルダ内のファイルが自動削除されることはありません。
+- `SnapshotFolder/Clear/` — `Tools/AddressTeller/Clear All Addresses & Labels...` / `ClearCLI` の実行前、および `Tools/AddressTeller/Remove Entries for Missing Assets...` がエントリを削除する前に取得される専用スナップショット。Auto 側のローテーション対象外であり、Clear 側自体にもローテーションの仕組みがありません（`AddressTellerClearSnapshotService`）。このフォルダ内のファイルが自動削除されることはありません。
 
 これらのサブフォルダを走査して最新の自動スナップショット・クリア用スナップショットを探すツールは、フォルダ名と、Clear サブフォルダが Auto のローテーションによって間引かれることが無い点に依拠できます。
 
@@ -232,6 +232,7 @@ Project Settings の UI 自体（`Project Settings > AddressTeller`、プロバ�
 - `Tools/AddressTeller/Preview Group...`
 - `Tools/AddressTeller/Clear All Addresses & Labels...`
 - `Tools/AddressTeller/Remove Unused Managed Labels...`
+- `Tools/AddressTeller/Remove Entries for Missing Assets...`
 - `Tools/AddressTeller/Validate`
 - `Tools/AddressTeller/Show Unmatched Assets`
 - `Tools/AddressTeller/Apply with Validate`
@@ -256,7 +257,7 @@ Project Settings の UI 自体（`Project Settings > AddressTeller`、プロバ�
 - **`Where()` / `Address()` / `IncludeFolders()` の単回呼び出し制約**: 同一ルールチェーン上でこれらのいずれかを2回呼び出すと `InvalidOperationException` を投げます。
 - **`GroupDefault()` の解決**: `Configure()` 実行時ではなく評価時に `AddressableAssetSettings.DefaultGroup` から解決されるため、DefaultGroup のリネームに自動的に追従します。
 - **フォルダ**: ルールが `IncludeFolders()` で明示的に opt-in しない限り、フォルダ資産はそのルールの `Where()` に一切渡りません（Predicate 自体が呼ばれません）。ファイルを前提に書かれた既存ルールが、広めの `Where` 条件で意図せずフォルダにマッチしてしまうことを防ぐためです。
-- **stale エントリ掃除の対象範囲**: `CleanupStaleEntries` が有効な場合、「どのルールにもマッチしなくなったエントリ」だけでなく、所有グループ（[設計上の決定事項: 削除は資産単位の所有権で判定する](design-decisions.ja.md#削除は資産単位の所有権で判定する)参照）内でアセットパスが構造的に無効なエントリ（拡張子・`Editor` という名前のフォルダ等で判定される、旧バージョンの AddressTeller が作成した残骸等）も掃除対象に含まれます。パスがそもそも解決できない（`AddressableAssetEntry.AssetPath` が空文字になる。LFS 未取得・ブランチ切替中・パッケージ未導入等で一時的に資産へアクセスできないケースを含む）エントリはこの掃除の対象外です。資産が本当に削除された場合の追従は、別経路（`RemoveEntriesForDeletedAssets`、削除通知を起点にするもの）が担当します。この判定は Apply（その dry-run/Preview を含む）に渡されたパスとは独立に、現在 Addressables 上に存在する所有エントリ全件に対して毎回行われます。
+- **stale エントリ掃除の対象範囲**: `CleanupStaleEntries` が有効な場合、「どのルールにもマッチしなくなったエントリ」だけでなく、所有グループ（[設計上の決定事項: 削除は資産単位の所有権で判定する](design-decisions.ja.md#削除は資産単位の所有権で判定する)参照）内でアセットパスが構造的に無効なエントリ（拡張子・`Editor` という名前のフォルダ等で判定される、旧バージョンの AddressTeller が作成した残骸等）も掃除対象に含まれます。パスがそもそも解決できない（`AddressableAssetEntry.AssetPath` が空文字になる。LFS 未取得・ブランチ切替中・パッケージ未導入等で一時的に資産へアクセスできないケースを含む）エントリはこの掃除の対象外です。削除済みのアセットでも `AssetPath` が空になるとは限らない（`AssetDatabase.GUIDToAssetPath` が旧パスを返し続けることがあり、エントリも旧パスをキャッシュし続ける）ため、この掃除は削除済みアセットのエントリを片付けません。それは別経路（`RemoveEntriesForDeletedAssets`、削除通知を起点にするもの）と `Tools/AddressTeller/Remove Entries for Missing Assets...` メニューが担当します。この判定は Apply（その dry-run/Preview を含む）に渡されたパスとは独立に、現在 Addressables 上に存在する所有エントリ全件に対して毎回行われます。
 
 評価挙動を変える新規設定を、明示的に有効化した場合にのみ挙動が変わる形（既定OFFのオプトイン）で追加することは非破壊的です。オプトインしないプロジェクトの挙動は変わらないためです。
 

@@ -216,49 +216,25 @@ namespace AddressTeller.Editor
             // API 直接操作・アセット複製・別フォルダ配置等では重複しうる）ため、
             // ToDictionary（重複キーで例外）は使わず、重複を検出したら issues に報告した上で
             // 最初に見つかったグループを採用して処理を継続する。
-            var groupsByName = new Dictionary<string, AddressableAssetGroup>();
-            foreach (var group in settings.groups.Where(g => g != null))
-            {
-                if (groupsByName.ContainsKey(group.Name))
-                {
-                    if (neededGroupNames.Contains(group.Name))
-                        issues.Add($"Multiple groups are named '{group.Name}'. The first one found will be used for restoring matching entries.");
-                    continue;
-                }
-
-                groupsByName.Add(group.Name, group);
-            }
+            var groupsByName = BuildGroupsByName(settings, neededGroupNames, issues);
 
             foreach (var entry in snapshot.Entries)
             {
-                // Restore/RestoreExactWithRemoval は任意の AddressTellerSnapshot を受け取れる公開 API のため、
-                // 呼び出し側が手で組み立てたスナップショット（LoadFromFile を経由しないもの）では
-                // entry 自体や GroupName/Labels が null のまま渡ってくることがある。CreateOrMoveEntry の
-                // null チェックと同様、ここでも1件のスキップとして扱い、復元全体を止めない。
-                if (entry == null)
+                var classification = ClassifyRestoreEntry(entry, groupsByName);
+                if (classification.SkipIssue != null)
                 {
-                    issues.Add("Snapshot entry is invalid (null entry). Skipped.");
+                    issues.Add(classification.SkipIssue);
                     continue;
                 }
 
-                if (string.IsNullOrEmpty(entry.GroupName) || entry.Labels == null)
-                {
-                    issues.Add($"Snapshot entry is invalid (missing GroupName/Labels). Skipped entry '{entry.Guid}'.");
-                    continue;
-                }
-
-                if (!groupsByName.TryGetValue(entry.GroupName, out var group))
-                {
-                    issues.Add($"Group '{entry.GroupName}' not found. Skipped entry '{entry.Guid}'.");
-                    continue;
-                }
+                var group = classification.Group;
 
                 var assetEntry = settings.CreateOrMoveEntry(entry.Guid, group);
                 if (assetEntry == null)
                 {
-                    // guid に対応するアセットが既に存在しない等の理由で作成できなかった場合、NRE で
-                    // ループを中断せず、このエントリだけをスキップして復元を継続する（部分的な復元中断防止）。
-                    issues.Add($"Failed to create/move entry for GUID '{entry.Guid}' into group '{entry.GroupName}' (the asset may no longer exist). Skipped.");
+                    // 上の存在確認を通っても、Addressables 側が作成を拒否することはありうる（null が返る）。
+                    // NRE でループを中断せず、このエントリだけをスキップして復元を継続する（部分的な復元中断防止）。
+                    issues.Add($"Failed to create/move entry for GUID '{entry.Guid}' into group '{entry.GroupName}'. Skipped.");
                     continue;
                 }
 
@@ -279,6 +255,92 @@ namespace AddressTeller.Editor
             }
 
             return issues;
+        }
+
+        /// <summary>
+        /// 名前 → グループの索引を作る。同名グループは最初の1件を採用し、<paramref name="neededGroupNames"/> に
+        /// 含まれる名前の重複だけを <paramref name="issues"/> に報告する（null なら報告しない）。
+        /// </summary>
+        private static Dictionary<string, AddressableAssetGroup> BuildGroupsByName(
+            AddressableAssetSettings settings,
+            ISet<string> neededGroupNames,
+            List<string> issues)
+        {
+            var groupsByName = new Dictionary<string, AddressableAssetGroup>();
+            foreach (var group in settings.groups.Where(g => g != null))
+            {
+                if (groupsByName.ContainsKey(group.Name))
+                {
+                    if (issues != null && neededGroupNames.Contains(group.Name))
+                        issues.Add($"Multiple groups are named '{group.Name}'. The first one found will be used for restoring matching entries.");
+                    continue;
+                }
+
+                groupsByName.Add(group.Name, group);
+            }
+
+            return groupsByName;
+        }
+
+        /// <summary>Restore が1件のスナップショットエントリをどう扱うかの事前判定結果。</summary>
+        internal readonly struct RestoreEntryClassification
+        {
+            /// <summary>復元先グループ。<see cref="SkipIssue"/> が null のときだけ有効。</summary>
+            public AddressableAssetGroup Group { get; }
+
+            /// <summary>スキップする場合の issue 文言。復元を試みる場合は null。</summary>
+            public string SkipIssue { get; }
+
+            public RestoreEntryClassification(AddressableAssetGroup group, string skipIssue)
+            {
+                Group = group;
+                SkipIssue = skipIssue;
+            }
+        }
+
+        /// <summary>
+        /// Restore がスナップショットエントリ1件を事前にスキップするか（null エントリ、GroupName/Labels の欠落、
+        /// グループが無い、アセットが存在しない）を判定する。Restore と、復元件数を事前に見せる確認ダイアログが共用する。
+        /// <c>CreateOrMoveEntry</c> が null を返すかどうかは呼んでみないと分からないため事前判定の対象外
+        /// （Restore 側で実行時に issue として報告する）。
+        /// </summary>
+        internal static RestoreEntryClassification ClassifyRestoreEntry(
+            SnapshotEntry entry,
+            IReadOnlyDictionary<string, AddressableAssetGroup> groupsByName)
+        {
+            // Restore/RestoreExactWithRemoval は任意の AddressTellerSnapshot を受け取れる公開 API のため、
+            // 呼び出し側が手で組み立てたスナップショット（LoadFromFile を経由しないもの）では
+            // entry 自体や GroupName/Labels が null のまま渡ってくることがある。1件のスキップとして扱い、
+            // 復元全体を止めない。
+            if (entry == null)
+                return new RestoreEntryClassification(null, "Snapshot entry is invalid (null entry). Skipped.");
+
+            if (string.IsNullOrEmpty(entry.GroupName) || entry.Labels == null)
+                return new RestoreEntryClassification(null, $"Snapshot entry is invalid (missing GroupName/Labels). Skipped entry '{entry.Guid}'.");
+
+            if (!groupsByName.TryGetValue(entry.GroupName, out var group))
+                return new RestoreEntryClassification(null, $"Group '{entry.GroupName}' not found. Skipped entry '{entry.Guid}'.");
+
+            // 存在しないアセットの GUID は CreateOrMoveEntry に渡さない。削除済みでパスがまだ引ける GUID では
+            // 通常のエントリが作られ、完全に未知の GUID では ReadOnly の placeholder が作られてしまい、
+            // どちらも存在しないアセットのエントリを復活させる。
+            if (MissingAssetGuid.IsMissing(entry.Guid))
+                return new RestoreEntryClassification(null, $"Asset no longer exists for GUID '{entry.Guid}' (group '{entry.GroupName}'). Skipped.");
+
+            return new RestoreEntryClassification(group, null);
+        }
+
+        /// <summary>
+        /// <paramref name="entries"/> のうち、<see cref="Restore"/> が事前判定でスキップするエントリの件数を返す
+        /// （書き込みなし。<c>CreateOrMoveEntry</c> が null を返す分は含まない）。
+        /// </summary>
+        internal static int CountSkippedOnRestore(IEnumerable<SnapshotEntry> entries, AddressableAssetSettings settings)
+        {
+            if (entries == null) throw new ArgumentNullException(nameof(entries));
+            if (settings == null) throw new ArgumentNullException(nameof(settings));
+
+            var groupsByName = BuildGroupsByName(settings, new HashSet<string>(), null);
+            return entries.Count(e => ClassifyRestoreEntry(e, groupsByName).SkipIssue != null);
         }
 
         /// <summary>
