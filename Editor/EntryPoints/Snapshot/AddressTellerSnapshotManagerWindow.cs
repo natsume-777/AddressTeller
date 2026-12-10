@@ -345,6 +345,11 @@ namespace AddressTeller.Editor
             var settings = GetSettingsOrLogError();
             if (settings == null) return;
 
+            // 欠落アセットのスキップ判定は AssetDatabase の現在の状態に基づくため、Unity の外で変更された
+            // ファイルを先に取り込む。
+            if (!AssetDatabaseRefreshGate.TryRefresh("Restore Snapshot", AssetDatabaseRefreshGate.DefaultRefresh, AssetDatabaseRefreshGate.DefaultIsCompiling))
+                return;
+
             // 同一 guid が2つ以上のグループにまたがって存在する状態のまま Restore まで進めると、
             // settings.FindAssetEntry の先勝ちで片方だけに作用してしまう。ダイアログより前に検出して中止する。
             if (DuplicateAssetEntryDetector.LogAndReturnTrueIfDuplicates(settings, "Restore Snapshot"))
@@ -356,12 +361,15 @@ namespace AddressTeller.Editor
                 return;
             }
 
+            const string refreshNote = "\n\nThe AssetDatabase was refreshed first; if auto-apply on import is ON, that refresh may already have run the automatic apply for changed assets. "
+                + "Entries whose assets do not exist or are not imported yet are skipped.";
             var message = mode == SnapshotRestoreMode.Exact
                 ? $"Restore state from '{item.FileName}'.\n\n" +
                   "Exact mode: labels added after the snapshot was taken will be removed. This operation cannot be undone.\n" +
                   "Entries are not removed; only labels are reconciled."
                 : $"Restore state from '{item.FileName}' (Additive).\n\n" +
                   "The Address/Group/Label values recorded in the snapshot will be written. Labels added after the snapshot was taken are preserved.";
+            message += refreshNote;
 
             if (!EditorUtility.DisplayDialog($"Restore Snapshot ({mode})", message, "Restore", "Cancel"))
                 return;
@@ -372,13 +380,16 @@ namespace AddressTeller.Editor
                 return;
             }
 
+            // スキップされたエントリを「復元した」件数に数えない（Restore 後は状態が変わるため事前に数える）。
+            var restoredCount = snapshot.Entries.Count - AddressTellerSnapshotService.CountSkippedOnRestore(snapshot.Entries, settings);
+
             var issues = AddressTellerSnapshotService.Restore(snapshot, settings, mode);
             foreach (var issue in issues)
                 Debug.LogWarning($"[AddressTeller] {issue}");
 
-            Debug.Log($"[AddressTeller] Snapshot restored ({mode}): {item.FileName} ({snapshot.Entries.Count} entries, {issues.Count} issue(s))");
+            Debug.Log($"[AddressTeller] Snapshot restored ({mode}): {item.FileName} ({restoredCount} of {snapshot.Entries.Count} entries, {issues.Count} issue(s))");
 
-            var summary = $"Restored {snapshot.Entries.Count} entry/entries from '{item.FileName}'.";
+            var summary = $"Restored {restoredCount} of {snapshot.Entries.Count} entry/entries from '{item.FileName}'.";
             if (issues.Count > 0)
                 summary += $"\n\n{issues.Count} issue(s) (see Console for details):\n" + string.Join("\n", issues);
 

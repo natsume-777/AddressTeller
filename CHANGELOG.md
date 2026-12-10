@@ -8,6 +8,43 @@ While the version is `0.x`, breaking changes may land in a minor release; each o
 
 ## [Unreleased]
 
+### Added
+
+- `Tools/AddressTeller/Remove Entries for Missing Assets...` menu item. It lists the Addressables entries whose asset
+  no longer exists, across all groups (including groups AddressTeller does not own), and removes them after a
+  confirmation dialog. An asset counts as missing when `AssetDatabase.GUIDToAssetPath` returns an empty path, or when
+  `AssetPathToGUID` with `OnlyExistingAssets` returns an empty string or a different GUID. Before it asks, it lists
+  every entry (group, GUID, address, cached path) in the Console; the dialog shows the first 20 and warns more
+  strongly when there are 10 or more entries or they span several groups. Before removing anything, it saves a
+  snapshot to `SnapshotFolder/Clear/`, and it logs each removed entry as a Warning, including its group, address, and
+  labels. An entry is kept if its asset has come back
+  by the time of removal. The command first calls `AssetDatabase.Refresh()` so that files added or changed outside
+  Unity are imported before it decides (with auto-apply on import ON, that refresh can trigger the automatic apply on import, which writes changes; `Undo Last Apply` and Snapshot Manager Restore refresh the same way and say so in their dialogs),
+  and stops if scripts are compiling afterwards. An entry whose file and `.meta` are on disk but not imported yet
+  is not treated as missing; the Console log says how many were skipped that way. The dialog warns when
+  `Packages/manifest.json` lists packages that are not resolved, because their assets look missing.
+  The menu aborts when the same GUID has entries in two or more groups. Use it when an asset
+  was deleted together with its `.meta` file and recreated at the same path with a new GUID: the old entry keeps the
+  same address, and the `DuplicateAddress` report does not go away on its own. Cancel the dialog if a branch switch is
+  in progress, and install or fix any unresolved package first. Git LFS files that are not fetched yet remain as
+  broken assets with their GUID, so they are not listed. See [Apply & Operations: Troubleshooting](Documentation~/operations.md#troubleshooting).
+
+### Fixed
+
+- Snapshot Restore and `Undo Last Apply` no longer recreate entries for GUIDs whose asset does not exist. They used
+  to call `CreateOrMoveEntry` for such GUIDs, which created a `ReadOnly` placeholder entry when the path could not be
+  resolved, and a normal entry when the asset had only just been deleted. Such entries are now skipped and reported
+  in the issues list (with a hint to restore again once the asset is back; an asset that is on disk but not
+  imported yet is reported with a different message asking you to refresh and restore again). Restore from the
+  Snapshot Manager and `Undo Last Apply` call `AssetDatabase.Refresh()` before their confirmation dialogs. This is an observable behavior change: a restore that used to bring back an entry for a
+  deleted asset now leaves it out and reports it.
+- The `Undo Last Apply` confirmation dialog counted entries that are skipped (not added or changed) in its totals.
+  The skipped count is now shown on a separate line, and its completion log reads `X of N entries` the same way.
+- The Snapshot Manager's Restore completion message counted skipped entries as restored. It now reads
+  `Restored X of N entry/entries`.
+- When an asset that collides on an address no longer exists, the `DuplicateAddress` message says so and points to
+  `Tools/AddressTeller/Remove Entries for Missing Assets...`.
+
 ## [0.8.0] - 2026-11-14
 
 ### Added

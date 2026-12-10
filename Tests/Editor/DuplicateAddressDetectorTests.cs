@@ -6,7 +6,7 @@ namespace AddressTeller.Editor.Tests
 {
     /// <summary>
     /// DuplicateAddressDetector.Detect の単体テスト。guid はテストアセットとして実在させる必要はない
-    /// （AssetDatabase.GUIDToAssetPath が解決できない guid は「(path could not be resolved)」として
+    /// （AssetDatabase 上に存在しない guid は「(asset no longer exists ...)」の案内として
     /// メッセージに含まれるだけで、検出ロジック自体には影響しない）。
     /// </summary>
     public class DuplicateAddressDetectorTests

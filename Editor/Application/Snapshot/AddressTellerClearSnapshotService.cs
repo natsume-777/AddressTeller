@@ -29,6 +29,13 @@ namespace AddressTeller.Editor
         /// </summary>
         /// <returns>保存先の絶対パス。失敗時は null（<paramref name="error"/> にメッセージを設定する）。</returns>
         public static string CaptureAndSave(AddressableAssetSettings settings, out string error)
+            => CaptureAndSave(settings, "Before Clear All Addresses & Labels", out error);
+
+        /// <summary>
+        /// <see cref="CaptureAndSave(AddressableAssetSettings, out string)"/> の、スナップショットの説明文を指定できる版。
+        /// Clear 以外の「全件保持したい破壊的操作の直前スナップショット」（欠落アセットのエントリ削除など）が使う。
+        /// </summary>
+        public static string CaptureAndSave(AddressableAssetSettings settings, string description, out string error)
         {
             if (settings == null)
             {
@@ -39,7 +46,7 @@ namespace AddressTeller.Editor
             try
             {
                 var folder = GetClearSnapshotFolder();
-                var snapshot = AddressTellerSnapshotService.Capture(settings, "Before Clear All Addresses & Labels");
+                var snapshot = AddressTellerSnapshotService.Capture(settings, description);
                 var path = SnapshotFileHelper.ResolveUniquePath(folder, DateTime.Now);
 
                 File.WriteAllText(path, snapshot.ToJson());

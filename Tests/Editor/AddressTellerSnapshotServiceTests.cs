@@ -3,7 +3,9 @@ using System;
 using System.Collections.Generic;
 using System.IO;
 using System.Linq;
+using UnityEditor;
 using UnityEditor.AddressableAssets.Settings;
+using UnityEngine;
 
 namespace AddressTeller.Editor.Tests
 {
@@ -27,14 +29,44 @@ namespace AddressTeller.Editor.Tests
             _settings = AddressTellerTestSettingsFactory.CreateInMemory("Assets/_AddressTellerTestTemp", "AddressTellerSnapshotTestSettings");
             _groupA = _settings.CreateGroup("GroupA", false, false, false, null);
             _groupB = _settings.CreateGroup("GroupB", false, false, false, null);
+
+            if (!AssetDatabase.IsValidFolder(TestRootFolder))
+                AssetDatabase.CreateFolder("Assets", "_AddressTellerTestTemp");
+            if (!AssetDatabase.IsValidFolder(RealAssetFolder))
+                AssetDatabase.CreateFolder(TestRootFolder, "SnapshotRestoreReal");
         }
 
         [TearDown]
         public void TearDown()
         {
+            if (AssetDatabase.IsValidFolder(RealAssetFolder))
+                AssetDatabase.DeleteAsset(RealAssetFolder);
+
             UnityEngine.Object.DestroyImmediate(_groupA, true);
             UnityEngine.Object.DestroyImmediate(_groupB, true);
             UnityEngine.Object.DestroyImmediate(_settings, true);
+        }
+
+        private const string TestRootFolder = "Assets/_AddressTellerTestTemp";
+        private const string RealAssetFolder = TestRootFolder + "/SnapshotRestoreReal";
+
+        /// <summary>
+        /// 実在するプレハブを作って GUID を返す。Restore は存在しないアセットの GUID（架空の文字列や削除済み GUID）を
+        /// スキップして issues に報告する仕様のため、「復元される」ことを見るテストは実在 GUID を使う。
+        /// </summary>
+        private static string RealGuid(string name)
+        {
+            var path = $"{RealAssetFolder}/{name}.prefab";
+            var go = new GameObject(name);
+            try
+            {
+                PrefabUtility.SaveAsPrefabAsset(go, path);
+            }
+            finally
+            {
+                UnityEngine.Object.DestroyImmediate(go);
+            }
+            return AssetDatabase.AssetPathToGUID(path);
         }
 
         private static SnapshotEntry Entry(string guid, string address, string groupName, params string[] labels) =>
@@ -277,7 +309,8 @@ namespace AddressTeller.Editor.Tests
         [Test]
         public void Restore_Additive_KeepsLabelsAddedAfterSnapshot()
         {
-            var entry = _settings.CreateOrMoveEntry("guid1", _groupA);
+            var guid = RealGuid("Labeled");
+            var entry = _settings.CreateOrMoveEntry(guid, _groupA);
             entry.SetAddress("Foo");
             entry.SetLabel("old", true);
 
@@ -287,7 +320,7 @@ namespace AddressTeller.Editor.Tests
 
             AddressTellerSnapshotService.Restore(snapshot, _settings, SnapshotRestoreMode.Additive);
 
-            var restored = _settings.FindAssetEntry("guid1");
+            var restored = _settings.FindAssetEntry(guid);
             CollectionAssert.Contains(restored.labels, "old");
             CollectionAssert.Contains(restored.labels, "new");
         }
@@ -295,7 +328,8 @@ namespace AddressTeller.Editor.Tests
         [Test]
         public void Restore_Exact_RemovesLabelsAddedAfterSnapshot()
         {
-            var entry = _settings.CreateOrMoveEntry("guid1", _groupA);
+            var guid = RealGuid("Labeled");
+            var entry = _settings.CreateOrMoveEntry(guid, _groupA);
             entry.SetAddress("Foo");
             entry.SetLabel("old", true);
 
@@ -305,7 +339,7 @@ namespace AddressTeller.Editor.Tests
 
             AddressTellerSnapshotService.Restore(snapshot, _settings, SnapshotRestoreMode.Exact);
 
-            var restored = _settings.FindAssetEntry("guid1");
+            var restored = _settings.FindAssetEntry(guid);
             CollectionAssert.Contains(restored.labels, "old");
             CollectionAssert.DoesNotContain(restored.labels, "new");
         }
@@ -314,14 +348,16 @@ namespace AddressTeller.Editor.Tests
         public void Restore_ResolvesMultipleGroupsByName()
         {
             var snapshot = new AddressTellerSnapshot();
-            snapshot.Entries.Add(Entry("guid-a", "FooA", "GroupA"));
-            snapshot.Entries.Add(Entry("guid-b", "FooB", "GroupB"));
+            var guidA = RealGuid("MultiA");
+            var guidB = RealGuid("MultiB");
+            snapshot.Entries.Add(Entry(guidA, "FooA", "GroupA"));
+            snapshot.Entries.Add(Entry(guidB, "FooB", "GroupB"));
 
             var issues = AddressTellerSnapshotService.Restore(snapshot, _settings);
 
             Assert.AreEqual(0, issues.Count);
-            Assert.AreEqual("GroupA", _settings.FindAssetEntry("guid-a").parentGroup.Name);
-            Assert.AreEqual("GroupB", _settings.FindAssetEntry("guid-b").parentGroup.Name);
+            Assert.AreEqual("GroupA", _settings.FindAssetEntry(guidA).parentGroup.Name);
+            Assert.AreEqual("GroupB", _settings.FindAssetEntry(guidB).parentGroup.Name);
         }
 
         [Test]
@@ -348,14 +384,15 @@ namespace AddressTeller.Editor.Tests
             {
                 duplicateGroup.Name = "GroupA";
 
+                var guid = RealGuid("DupGroup");
                 var snapshot = new AddressTellerSnapshot();
-                snapshot.Entries.Add(Entry("guid1", "Foo", "GroupA"));
+                snapshot.Entries.Add(Entry(guid, "Foo", "GroupA"));
 
                 IReadOnlyList<string> issues = null;
                 Assert.DoesNotThrow(() => issues = AddressTellerSnapshotService.Restore(snapshot, _settings));
 
                 Assert.IsTrue(issues.Any(i => i.Contains("GroupA")), "重複グループ名を検出した場合、issues に報告されるべき。");
-                Assert.IsNotNull(_settings.FindAssetEntry("guid1"), "重複があっても、いずれかの GroupA へ復元自体は継続されるべき。");
+                Assert.IsNotNull(_settings.FindAssetEntry(guid), "重複があっても、いずれかの GroupA へ復元自体は継続されるべき。");
             }
             finally
             {
@@ -374,13 +411,14 @@ namespace AddressTeller.Editor.Tests
             {
                 duplicateGroup.Name = "GroupB";
 
+                var guid = RealGuid("DupGroupUnused");
                 var snapshot = new AddressTellerSnapshot();
-                snapshot.Entries.Add(Entry("guid1", "Foo", "GroupA"));
+                snapshot.Entries.Add(Entry(guid, "Foo", "GroupA"));
 
                 var issues = AddressTellerSnapshotService.Restore(snapshot, _settings);
 
                 Assert.AreEqual(0, issues.Count, "スナップショットが参照していないグループの重複は報告してはいけない。");
-                Assert.IsNotNull(_settings.FindAssetEntry("guid1"));
+                Assert.IsNotNull(_settings.FindAssetEntry(guid));
             }
             finally
             {
@@ -393,15 +431,16 @@ namespace AddressTeller.Editor.Tests
         {
             // JsonUtility はデフォルトコンストラクタ・フィールド初期化子を経由せずにオブジェクトを生成するため、
             // 手動編集された/壊れたスナップショット JSON からは entry 自体が null のまま List に混入しうる。
+            var okGuid = RealGuid("Ok");
             var snapshot = new AddressTellerSnapshot();
             snapshot.Entries.Add(null);
-            snapshot.Entries.Add(Entry("guid-ok", "Bar", "GroupA"));
+            snapshot.Entries.Add(Entry(okGuid, "Bar", "GroupA"));
 
             IReadOnlyList<string> issues = null;
             Assert.DoesNotThrow(() => issues = AddressTellerSnapshotService.Restore(snapshot, _settings));
 
             Assert.AreEqual(1, issues.Count);
-            var restored = _settings.FindAssetEntry("guid-ok");
+            var restored = _settings.FindAssetEntry(okGuid);
             Assert.IsNotNull(restored);
             Assert.AreEqual("Bar", restored.address);
         }
@@ -409,49 +448,53 @@ namespace AddressTeller.Editor.Tests
         [Test]
         public void Restore_NullGroupName_ReportsIssueAndContinuesRestoringOtherEntries()
         {
+            var okGuid = RealGuid("Ok");
             var snapshot = new AddressTellerSnapshot();
             snapshot.Entries.Add(new SnapshotEntry { Guid = "guid-no-group", Address = "Foo", GroupName = null, Labels = new List<string>() });
-            snapshot.Entries.Add(Entry("guid-ok", "Bar", "GroupA"));
+            snapshot.Entries.Add(Entry(okGuid, "Bar", "GroupA"));
 
             var issues = AddressTellerSnapshotService.Restore(snapshot, _settings);
 
             Assert.AreEqual(1, issues.Count);
             Assert.IsNull(_settings.FindAssetEntry("guid-no-group"));
-            Assert.IsNotNull(_settings.FindAssetEntry("guid-ok"));
+            Assert.IsNotNull(_settings.FindAssetEntry(okGuid));
         }
 
         [Test]
         public void Restore_NullLabels_ReportsIssueAndContinuesRestoringOtherEntries()
         {
+            var okGuid = RealGuid("Ok");
             var snapshot = new AddressTellerSnapshot();
             snapshot.Entries.Add(new SnapshotEntry { Guid = "guid-no-labels", Address = "Foo", GroupName = "GroupA", Labels = null });
-            snapshot.Entries.Add(Entry("guid-ok", "Bar", "GroupA"));
+            snapshot.Entries.Add(Entry(okGuid, "Bar", "GroupA"));
 
             var issues = AddressTellerSnapshotService.Restore(snapshot, _settings);
 
             Assert.AreEqual(1, issues.Count);
             Assert.IsNull(_settings.FindAssetEntry("guid-no-labels"));
-            Assert.IsNotNull(_settings.FindAssetEntry("guid-ok"));
+            Assert.IsNotNull(_settings.FindAssetEntry(okGuid));
         }
 
         [Test]
-        public void Restore_CreateOrMoveEntryReturnsNull_ReportsIssueAndContinuesRestoringOtherEntries()
+        public void Restore_EmptyGuid_ReportsIssueAndContinuesRestoringOtherEntries()
         {
-            // AddressableAssetSettings.CreateOrMoveEntry は guid が空文字の場合に null を返す
-            // （targetParent == null || string.IsNullOrEmpty(guid) の早期リターン）。
-            // LoadFromFile 経由の正規スナップショットではここまで空 guid のエントリが混入することはないが、
-            // Restore/RestoreExactWithRemoval は任意の AddressTellerSnapshot を受け取れる公開 API のため、
-            // CreateOrMoveEntry が null を返すケース自体をここで直接再現し、NRE でループが中断しないことを検証する。
+            // 空 guid のエントリは、LoadFromFile 経由の正規スナップショットでは混入しないが、Restore は任意の
+            // AddressTellerSnapshot を受け取れる公開 API のため、手組みのスナップショットで来うる。
+            // 空 guid は「存在しないアセット」として CreateOrMoveEntry に渡す前にスキップされ、issues に報告される
+            // （以前は CreateOrMoveEntry が null を返す経路で拾っていた）。CreateOrMoveEntry が null を返す経路そのものは
+            // 空 guid では到達しない。実在アセットでその経路を再現できるかは AddressTellerMissingEntryRepairTests の
+            // Restore_CreateOrMoveEntryReturnsNull_* が扱う（再現できなければ前提崩れとしてそのテストは Fail になる）。
+            // NRE でループが中断せず、後続のエントリが正常に復元されることを確認する。
+            var okGuid = RealGuid("Ok");
             var snapshot = new AddressTellerSnapshot();
             snapshot.Entries.Add(Entry("", "Foo", "GroupA"));
-            snapshot.Entries.Add(Entry("guid-ok", "Bar", "GroupA"));
+            snapshot.Entries.Add(Entry(okGuid, "Bar", "GroupA"));
 
             var issues = AddressTellerSnapshotService.Restore(snapshot, _settings);
 
             Assert.AreEqual(1, issues.Count);
-            StringAssert.Contains("Failed to create/move entry", issues[0]);
-            // NRE でループが中断されず、後続のエントリは正常に復元されるべき。
-            var restored = _settings.FindAssetEntry("guid-ok");
+            StringAssert.Contains("Asset no longer exists", issues[0]);
+            var restored = _settings.FindAssetEntry(okGuid);
             Assert.IsNotNull(restored);
             Assert.AreEqual("Bar", restored.address);
         }
@@ -530,9 +573,9 @@ namespace AddressTeller.Editor.Tests
         }
 
         [Test]
-        public void RestoreExactWithRemoval_CreateOrMoveEntryReturnsNull_DoesNotThrowAndReportsIssue()
+        public void RestoreExactWithRemoval_EmptyGuid_DoesNotThrowAndReportsIssue()
         {
-            // RestoreExactWithRemoval は内部で Restore を呼ぶため、CreateOrMoveEntry が null を返すケースの
+            // RestoreExactWithRemoval は内部で Restore を呼ぶため、空 guid（存在しないアセット）のスキップと
             // NRE 耐性はここでも同様に効くべき（Restore 側のテストと対で確認する回帰テスト）。
             var snapshot = new AddressTellerSnapshot();
             snapshot.Entries.Add(Entry("", "Foo", "GroupA"));
@@ -547,12 +590,13 @@ namespace AddressTeller.Editor.Tests
         [Test]
         public void RestoreExactWithRemoval_ReaddsEntriesFromSnapshot()
         {
+            var guid = RealGuid("Readd");
             var snapshot = new AddressTellerSnapshot();
-            snapshot.Entries.Add(Entry("guid2", "Bar", "GroupB"));
+            snapshot.Entries.Add(Entry(guid, "Bar", "GroupB"));
 
             AddressTellerSnapshotService.RestoreExactWithRemoval(snapshot, _settings, Array.Empty<string>());
 
-            var restored = _settings.FindAssetEntry("guid2");
+            var restored = _settings.FindAssetEntry(guid);
             Assert.IsNotNull(restored);
             Assert.AreEqual("Bar", restored.address);
             Assert.AreEqual("GroupB", restored.parentGroup.Name);
@@ -561,7 +605,8 @@ namespace AddressTeller.Editor.Tests
         [Test]
         public void RestoreExactWithRemoval_StripsLabelsNotInSnapshot()
         {
-            var entry = _settings.CreateOrMoveEntry("guid1", _groupA);
+            var guid = RealGuid("Labeled");
+            var entry = _settings.CreateOrMoveEntry(guid, _groupA);
             entry.SetAddress("Foo");
             entry.SetLabel("old", true);
 
@@ -571,7 +616,7 @@ namespace AddressTeller.Editor.Tests
 
             AddressTellerSnapshotService.RestoreExactWithRemoval(snapshot, _settings, Array.Empty<string>());
 
-            var restored = _settings.FindAssetEntry("guid1");
+            var restored = _settings.FindAssetEntry(guid);
             CollectionAssert.Contains(restored.labels, "old");
             CollectionAssert.DoesNotContain(restored.labels, "new");
         }
