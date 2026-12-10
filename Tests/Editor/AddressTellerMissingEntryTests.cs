@@ -23,7 +23,7 @@ namespace AddressTeller.Editor.Tests
     /// 本体より先に .meta を書いて GUID を固定してから ImportAsset する（<see cref="RecreateWithNewGuid"/>）。
     ///
     /// テスト名の接頭辞: Fact_* は実測した Unity/Addressables の挙動を Assert で固定したもの（前提が崩れたら
-    /// このテストが先に fail する）。Observe_* は assert せず Debug.Log で観測値を出すだけのもの。
+    /// このテストが先に fail する）。配布するテストには assert の無い観測用テストは残さない。
     ///
     /// settings は非永続（メモリ上のみ）なので、Missing エントリが本番設定や他のテストへ漏れることはない。
     /// アセットは一時フォルダ配下に、スナップショットは一時ディレクトリに作り、TearDown で必ず消す。
@@ -422,7 +422,7 @@ namespace AddressTeller.Editor.Tests
         public void MenuRun_NullArguments_Throw()
         {
             Assert.Throws<ArgumentNullException>(() => AddressTellerMissingEntryMenu.Run(null, Confirm(true)));
-            Assert.Throws<ArgumentNullException>(() => AddressTellerMissingEntryMenu.Run(_settings, null));
+            Assert.Throws<ArgumentNullException>(() => AddressTellerMissingEntryMenu.Run(_settings, (Func<IReadOnlyList<MissingAssetEntry>, bool>)null));
         }
 
         [Test]

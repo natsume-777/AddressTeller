@@ -102,7 +102,7 @@ Addressables の DefaultGroup に付与したい場合は `Group("名前")` の�
 ## ドキュメント
 
 - [ルールの書き方](Documentation~/writing-rules.ja.md) — `AddressRuleBase` の書き方、`Match`/`Naming` ヘルパー、`AssetContext`、評価ルールの詳細
-- [適用と運用](Documentation~/operations.ja.md) — 適用方法、CI 連携、Project Settings、スナップショット、サンプル
+- [適用と運用](Documentation~/operations.ja.md) — 適用方法、CI 連携、Project Settings、スナップショット、トラブルシューティング、サンプル
 - [設計上の決定事項](Documentation~/design-decisions.ja.md) — アドレス・ラベル・グループの扱いをこう決めた理由
 - [アーキテクチャ](Documentation~/architecture.ja.md) — レイヤ構成・フォルダ別の責務・ルール評価の流れ
 - [互換性ポリシー](Documentation~/compatibility.ja.md) — SemVer の保証対象・対象外（CI に組み込む、バージョンを上げる、といった段階で読めば十分です。まず試してみたいだけなら後回しでかまいません）

@@ -185,6 +185,11 @@ namespace AddressTeller.Editor
 
         /// <summary>
         /// Writes the snapshot's content back to Addressables.
+        /// This method does not call <c>AssetDatabase.Refresh()</c>: callers should refresh beforehand so files
+        /// added outside Unity are picked up. A GUID with no resolvable path (never imported) cannot be told
+        /// apart from a deleted asset and is skipped as "no longer exists".
+        /// Entries for assets that no longer exist, or that are on disk but not imported yet, are skipped and
+        /// reported in the returned issues.
         /// If a group recorded in the snapshot does not exist, its entries are skipped and a message is
         /// returned. Since Addressables does not guarantee group name uniqueness, if the restore target
         /// group name is duplicated, the first group found is used and processing continues, with the
@@ -324,8 +329,13 @@ namespace AddressTeller.Editor
             // 存在しないアセットの GUID は CreateOrMoveEntry に渡さない。削除済みでパスがまだ引ける GUID では
             // 通常のエントリが作られ、完全に未知の GUID では ReadOnly の placeholder が作られてしまい、
             // どちらも存在しないアセットのエントリを復活させる。
-            if (MissingAssetGuid.IsMissing(entry.Guid))
-                return new RestoreEntryClassification(null, $"Asset no longer exists for GUID '{entry.Guid}' (group '{entry.GroupName}'). Skipped.");
+            switch (MissingAssetGuid.Classify(entry.Guid))
+            {
+                case AssetExistence.Missing:
+                    return new RestoreEntryClassification(null, $"Asset no longer exists for GUID '{entry.Guid}' (group '{entry.GroupName}'). Skipped. Restore again once the asset is back.");
+                case AssetExistence.PendingImport:
+                    return new RestoreEntryClassification(null, $"Asset for GUID '{entry.Guid}' (group '{entry.GroupName}') is not imported yet. Skipped. Refresh the AssetDatabase and restore again.");
+            }
 
             return new RestoreEntryClassification(group, null);
         }

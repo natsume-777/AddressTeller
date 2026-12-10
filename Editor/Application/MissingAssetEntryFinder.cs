@@ -16,6 +16,9 @@ namespace AddressTeller.Editor
         /// <summary>Addressables がキャッシュしている旧パス（アセットが消えた後も残る。空のこともある）。</summary>
         public string CachedPath { get; }
 
+        /// <summary>削除前のラベル（Ordinal 順）。手で1件だけ戻せるよう、削除ログに出す。</summary>
+        public IReadOnlyList<string> Labels { get; }
+
         public MissingAssetEntry(AddressableAssetEntry entry, string groupName)
         {
             Entry = entry;
@@ -23,6 +26,23 @@ namespace AddressTeller.Editor
             Guid = entry.guid;
             Address = entry.address;
             CachedPath = entry.AssetPath;
+            Labels = entry.labels.OrderBy(l => l, StringComparer.Ordinal).ToList();
+        }
+    }
+
+    /// <summary><see cref="MissingAssetEntryFinder.Scan"/> の結果。</summary>
+    internal readonly struct MissingAssetScan
+    {
+        /// <summary>アセットが存在しないエントリ（GroupName、Guid の Ordinal 昇順）。</summary>
+        public IReadOnlyList<MissingAssetEntry> Missing { get; }
+
+        /// <summary>取り込み待ち（<see cref="AssetExistence.PendingImport"/>）のため対象から外したエントリの件数。</summary>
+        public int PendingImportCount { get; }
+
+        public MissingAssetScan(IReadOnlyList<MissingAssetEntry> missing, int pendingImportCount)
+        {
+            Missing = missing;
+            PendingImportCount = pendingImportCount;
         }
     }
 
@@ -34,10 +54,16 @@ namespace AddressTeller.Editor
     internal static class MissingAssetEntryFinder
     {
         /// <summary>GroupName、Guid の Ordinal 昇順で返す。</summary>
+        /// <remarks>判定は AssetDatabase の現在の状態に基づく。呼び出し側が事前に <c>AssetDatabase.Refresh()</c> すること（<see cref="MissingAssetGuid"/> 参照）。</remarks>
         public static IReadOnlyList<MissingAssetEntry> Find(AddressableAssetSettings settings)
+            => Scan(settings).Missing;
+
+        /// <summary><see cref="Find"/> に加え、取り込み待ちとして除外したエントリの件数も返す。</summary>
+        public static MissingAssetScan Scan(AddressableAssetSettings settings)
         {
             if (settings == null) throw new ArgumentNullException(nameof(settings));
 
+            var pendingImportCount = 0;
             var found = new List<MissingAssetEntry>();
             foreach (var group in settings.groups)
             {
@@ -46,16 +72,20 @@ namespace AddressTeller.Editor
                 foreach (var entry in group.entries)
                 {
                     if (entry == null || string.IsNullOrEmpty(entry.guid)) continue;
-                    if (!MissingAssetGuid.IsMissing(entry.guid)) continue;
+
+                    var existence = MissingAssetGuid.Classify(entry.guid);
+                    if (existence == AssetExistence.PendingImport) pendingImportCount++;
+                    if (existence != AssetExistence.Missing) continue;
 
                     found.Add(new MissingAssetEntry(entry, group.Name));
                 }
             }
 
-            return found
+            var ordered = found
                 .OrderBy(e => e.GroupName, StringComparer.Ordinal)
                 .ThenBy(e => e.Guid, StringComparer.Ordinal)
                 .ToList();
+            return new MissingAssetScan(ordered, pendingImportCount);
         }
     }
 }

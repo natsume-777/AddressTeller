@@ -108,9 +108,12 @@ namespace AddressTeller.Editor
             {
                 // 存在しないアセットは GUIDToAssetPath が旧パスを返したり空を返したりするため、パス有無ではなく
                 // 存在判定で見分ける（パスが引けない GUID は存在判定でも Missing になる）。
-                var displayPath = MissingAssetGuid.IsMissing(asset.Guid)
+                var existence = MissingAssetGuid.Classify(asset.Guid);
+                var displayPath = existence == AssetExistence.Missing
                     ? "(asset no longer exists — remove with Tools/AddressTeller/Remove Entries for Missing Assets...)"
-                    : asset.Path;
+                    : existence == AssetExistence.PendingImport
+                        ? $"{asset.Path} (not imported yet — refresh the AssetDatabase)"
+                        : asset.Path;
                 sb.Append($"\n  {displayPath} (guid={asset.Guid})");
             }
 

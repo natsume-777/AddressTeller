@@ -104,7 +104,7 @@ Do not place rule classes in an assembly whose asmdef references `nunit.framewor
 ## Documentation
 
 - [Writing Rules](Documentation~/writing-rules.md) — `AddressRuleBase` authoring, `Match`/`Naming` helpers, `AssetContext`, evaluation behavior
-- [Apply & Operations](Documentation~/operations.md) — apply methods, CI integration, Project Settings, snapshots, samples
+- [Apply & Operations](Documentation~/operations.md) — apply methods, CI integration, Project Settings, snapshots, troubleshooting, samples
 - [Design Decisions](Documentation~/design-decisions.md) — why addresses, labels, and groups behave the way they do
 - [Architecture](Documentation~/architecture.md) — layer structure, folder responsibilities, rule evaluation flow
 - [Compatibility Policy](Documentation~/compatibility.md) — what is and isn't covered by SemVer guarantees (worth reading once you're integrating in CI or upgrading versions; safe to skip while you're just trying AddressTeller out)

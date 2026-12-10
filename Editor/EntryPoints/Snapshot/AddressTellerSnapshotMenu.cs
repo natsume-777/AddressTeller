@@ -118,7 +118,7 @@ namespace AddressTeller.Editor
                 return;
             }
 
-            UndoLastApply(settings);
+            UndoLastApply(settings, AssetDatabaseRefreshGate.DefaultRefresh, AssetDatabaseRefreshGate.DefaultIsCompiling);
         }
 
         /// <summary>
@@ -127,8 +127,19 @@ namespace AddressTeller.Editor
         /// 重複 guid 検出による中止経路を検証できるようにする（<see cref="SaveSnapshot(AddressableAssetSettings)"/>
         /// と同じ意図）。
         /// </summary>
-        internal static void UndoLastApply(AddressableAssetSettings settings)
+        /// <param name="refresh">
+        /// ダイアログより前に呼ぶ AssetDatabase.Refresh の注入点。null なら Refresh しない（テスト用）。
+        /// 欠落アセットのスキップ件数を正しく数えるため、Unity の外で変更されたファイルを先に取り込む。
+        /// </param>
+        /// <param name="isCompiling">Refresh の後のコンパイル中判定。コンパイル中なら何もせず中止する。</param>
+        internal static void UndoLastApply(
+            AddressableAssetSettings settings,
+            Action refresh = null,
+            Func<bool> isCompiling = null)
         {
+            if (!AssetDatabaseRefreshGate.TryRefresh("Undo Last Apply", refresh, isCompiling))
+                return;
+
             // 同一 guid が2つ以上のグループにまたがって存在する状態のまま Diff/RestoreExactWithRemoval まで
             // 進めると、settings.FindAssetEntry の先勝ちで片方だけに作用してしまう（Diff 自体は重複耐性化済みだが、
             // それは「例外を出さない」だけで、この状態のまま復元してよいという意味ではない）。ダイアログより前に
@@ -172,7 +183,8 @@ namespace AddressTeller.Editor
                 $"Entries to add: {diff.Added.Count - skippedAdded}\n" +
                 $"Entries to remove: {removable.Count}\n" +
                 $"Entries to change: {diff.Changed.Count - skippedChanged}\n\n" +
-                (skippedCount > 0 ? $"{skippedCount} entry/entries will be skipped (asset no longer exists, or the group is missing).\n\n" : "") +
+                (skippedCount > 0 ? $"{skippedCount} entry/entries will be skipped (asset no longer exists or is not imported yet, or the group is missing).\n\n" : "") +
+                "The AssetDatabase was refreshed first; if auto-apply on import is ON, that refresh may already have run the automatic apply for changed assets.\n\n" +
                 (keptCount > 0 ? $"{keptCount} entry/entries in unowned groups will be kept.\n\n" : "") +
                 // ルールの Configure() が1件でも失敗していると ownedGroups が不完全な可能性がある
                 // （本来所有しているはずのグループが「未検出」として扱われうる）ことをユーザーに明示する。
@@ -188,11 +200,14 @@ namespace AddressTeller.Editor
             if (!EditorUtility.DisplayDialog("Undo Last Apply", message, "Restore", "Cancel"))
                 return;
 
+            // スキップされるエントリを「復元した」件数に数えない（復元後は状態が変わるため事前に数える）。
+            var restoredCount = snapshot.Entries.Count - AddressTellerSnapshotService.CountSkippedOnRestore(snapshot.Entries, settings);
+
             var issues = AddressTellerSnapshotService.RestoreExactWithRemoval(snapshot, settings, removable.Select(e => e.Guid));
             foreach (var issue in issues)
                 Debug.LogWarning($"[AddressTeller] {issue}");
 
-            Debug.Log($"[AddressTeller] Last Apply undone ({Path.GetFileName(path)}): {snapshot.Entries.Count} entries, {removable.Count} removed, {issues.Count} issue(s)");
+            Debug.Log($"[AddressTeller] Last Apply undone ({Path.GetFileName(path)}): {restoredCount} of {snapshot.Entries.Count} entries, {removable.Count} removed, {issues.Count} issue(s)");
         }
 
         /// <summary>AddressTellerSettings.SnapshotFolder を絶対パスに解決し、フォルダがなければ作成する。</summary>

@@ -12,31 +12,40 @@ namespace AddressTeller.Editor
     {
         /// <summary>
         /// <paramref name="targets"/> を1件ずつ、それが属するグループから直接取り除く。
-        /// 各要素は削除の直前に <see cref="MissingAssetGuid.IsMissing"/> を評価し直し、アセットが戻っていたら
-        /// 削除せず <c>SkippedRestored</c> に載せる（列挙から削除までの間にアセットが戻るケースへの備え）。
+        /// 各要素は削除の直前に <see cref="MissingAssetGuid.Classify"/> を評価し直し、Missing でなくなっていたら
+        /// 削除せず残す（列挙から削除までの間にアセットが戻った、または取り込み待ちになったケースへの備え）。
         /// settings.RemoveAssetEntry(guid) は FindAssetEntry 経由で意図しない側を消しうるため使わない
         /// （<see cref="AddressTellerClearService"/> と同じ理由）。
         /// </summary>
         /// <returns>
         /// <c>Removed</c>: 実際に取り除いたエントリ（入力順）。
         /// <c>SkippedRestored</c>: アセットが戻っていたため残したエントリ（入力順）。
-        /// 既にグループから外れていたエントリはどちらにも含めない。
+        /// <c>SkippedPendingImport</c>: ファイルがディスクにあるが未インポートのため残したエントリ（入力順）。
+        /// 既にグループから外れていたエントリはどれにも含めない。
         /// </returns>
-        public static (IReadOnlyList<MissingAssetEntry> Removed, IReadOnlyList<MissingAssetEntry> SkippedRestored) Remove(
+        public static (IReadOnlyList<MissingAssetEntry> Removed, IReadOnlyList<MissingAssetEntry> SkippedRestored, IReadOnlyList<MissingAssetEntry> SkippedPendingImport) Remove(
             IReadOnlyList<MissingAssetEntry> targets)
         {
             if (targets == null) throw new ArgumentNullException(nameof(targets));
 
             var removed = new List<MissingAssetEntry>(targets.Count);
-            var skipped = new List<MissingAssetEntry>();
+            var skippedRestored = new List<MissingAssetEntry>();
+            var skippedPending = new List<MissingAssetEntry>();
             foreach (var target in targets)
             {
                 var group = target.Entry?.parentGroup;
                 if (group == null) continue;
 
-                if (!MissingAssetGuid.IsMissing(target.Guid))
+                var existence = MissingAssetGuid.Classify(target.Guid);
+                if (existence == AssetExistence.Exists)
                 {
-                    skipped.Add(target);
+                    skippedRestored.Add(target);
+                    continue;
+                }
+
+                if (existence == AssetExistence.PendingImport)
+                {
+                    skippedPending.Add(target);
                     continue;
                 }
 
@@ -44,7 +53,7 @@ namespace AddressTeller.Editor
                 removed.Add(target);
             }
 
-            return (removed, skipped);
+            return (removed, skippedRestored, skippedPending);
         }
     }
 }

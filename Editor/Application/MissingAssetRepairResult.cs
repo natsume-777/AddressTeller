@@ -26,8 +26,9 @@ namespace AddressTeller.Editor
         AbortedSnapshotFailed = 4,
 
         /// <summary>
-        /// 確認とスナップショットを経たが、削除の時点で対象のアセットが戻っていて何も削除しなかった
-        /// （<see cref="MissingAssetRepairResult.SkippedRestored"/> が1件以上）。
+        /// 確認とスナップショットを経たが、削除の時点で対象のアセットが戻っていた、または取り込み待ちになっていて
+        /// 何も削除しなかった（<see cref="MissingAssetRepairResult.SkippedRestored"/> か
+        /// <see cref="MissingAssetRepairResult.SkippedPendingImport"/> が1件以上）。
         /// </summary>
         AllRestoredBeforeRemoval = 5,
     }
@@ -43,11 +44,23 @@ namespace AddressTeller.Editor
         /// <summary>削除の時点でアセットが戻っていたため、削除せず残したエントリ。</summary>
         public IReadOnlyList<MissingAssetEntry> SkippedRestored { get; }
 
+        /// <summary>削除の時点でファイルがディスクにあるが未インポートだったため、削除せず残したエントリ。</summary>
+        public IReadOnlyList<MissingAssetEntry> SkippedPendingImport { get; }
+
         /// <summary>削除前に保存したスナップショットの絶対パス。取得していなければ null。</summary>
         public string SnapshotPath { get; }
 
         /// <summary>中止した場合の理由。それ以外は null。</summary>
         public string ErrorMessage { get; }
+
+        /// <summary>取り込み待ち（Refresh すれば存在する）として削除対象から外したエントリの件数。</summary>
+        public int PendingImportCount { get; }
+
+        /// <summary>
+        /// manifest.json に書かれているのに、解決されていない（登録されていない、またはエラー状態の）パッケージ名。
+        /// 該当エントリのアセットがそのパッケージのものなら、導入後に再実行した方がよい。
+        /// </summary>
+        public IReadOnlyList<string> UnresolvedPackages { get; }
 
         /// <summary><see cref="MissingAssetRepairOutcome.AbortedDuplicateGuid"/> のときの重複の詳細。それ以外は空。</summary>
         public IReadOnlyList<ValidationResult> DuplicateDetails { get; }
@@ -58,7 +71,10 @@ namespace AddressTeller.Editor
             IReadOnlyList<MissingAssetEntry> skippedRestored = null,
             string snapshotPath = null,
             string errorMessage = null,
-            IReadOnlyList<ValidationResult> duplicateDetails = null)
+            IReadOnlyList<ValidationResult> duplicateDetails = null,
+            int pendingImportCount = 0,
+            IReadOnlyList<string> unresolvedPackages = null,
+            IReadOnlyList<MissingAssetEntry> skippedPendingImport = null)
         {
             Outcome = outcome;
             Removed = removed ?? Array.Empty<MissingAssetEntry>();
@@ -66,6 +82,9 @@ namespace AddressTeller.Editor
             SnapshotPath = snapshotPath;
             ErrorMessage = errorMessage;
             DuplicateDetails = duplicateDetails ?? Array.Empty<ValidationResult>();
+            PendingImportCount = pendingImportCount;
+            SkippedPendingImport = skippedPendingImport ?? Array.Empty<MissingAssetEntry>();
+            UnresolvedPackages = unresolvedPackages ?? Array.Empty<string>();
         }
     }
 }

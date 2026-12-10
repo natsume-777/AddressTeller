@@ -10,12 +10,30 @@
 
 ### Added
 
-- メニュー `Tools/AddressTeller/Remove Entries for Missing Assets...` を追加した。アセットが存在しなくなったエントリを、AddressTeller が所有していないグループを含む全グループから列挙し、確認ダイアログの後に削除する。アセットが存在しないとみなすのは、`AssetDatabase.GUIDToAssetPath` が空パスを返すとき、または `AssetPathToGUID`（`OnlyExistingAssets`）が別の GUID を返すとき。何かを削除する前に `SnapshotFolder/Clear/` へスナップショットを保存し、削除したエントリごとに Warning をログする。削除の時点でアセットが戻っていれば、そのエントリは残す。同じ GUID が2つ以上のグループにエントリを持つ場合は中止する。用途は、アセットが `.meta` ごと削除され、同じパスに新しい GUID で作り直されたとき。旧 GUID のエントリが同じアドレスのまま残り、`DuplicateAddress` エラーが自然には消えないためである。Git LFS のファイルが未取得、ブランチ切替の途中、パッケージが未導入のときは、アセットが一時的に解決できないだけの可能性があるため Cancel する。[適用と運用: トラブルシューティング](Documentation~/operations.ja.md#トラブルシューティング)を参照。
+- メニュー `Tools/AddressTeller/Remove Entries for Missing Assets...` を追加した。アセットが存在しなくなった
+  エントリを、AddressTeller が所有していないグループを含む全グループから列挙し、確認ダイアログの後に削除する。
+  アセットが存在しないとみなすのは、`AssetDatabase.GUIDToAssetPath` が空パスを返すとき、または
+  `AssetPathToGUID`（`OnlyExistingAssets`）が空文字または別の GUID を返すとき。
+  確認の前に、全件（グループ・GUID・アドレス・キャッシュされたパス）を Console に出す。ダイアログには先頭 20 件を
+  出し、10 件以上、または複数のグループにまたがるときは、より強く注意する。
+  何かを削除する前に `SnapshotFolder/Clear/` へスナップショットを保存し、削除したエントリごとに、グループ・
+  アドレス・ラベルを含む Warning をログする。削除の時点でアセットが戻っていれば、そのエントリは残す。
+  判定の前に `AssetDatabase.Refresh()` を呼び、Unity の外で追加・変更されたファイルを取り込む（Auto-apply on
+  import が ON のときは、その Refresh が import 時の自動適用を引き起こして書き込みが起きうる。`Undo Last Apply` と
+  Snapshot Manager の Restore も同じ Refresh を行い、ダイアログにその旨を表示する）。Refresh の後にコンパイル中なら中止する。
+  ファイルと `.meta` がディスクにあるのに未インポートのエントリは存在しないものとは扱わず、その件数を
+  Console のログに出す。`Packages/manifest.json` にあって解決されていないパッケージがあると、そのアセットが
+  存在しないように見えるため、ダイアログで警告する。
+  同じ GUID が2つ以上のグループにエントリを持つ場合は中止する。
+  用途は、アセットが `.meta` ごと削除され、同じパスに新しい GUID で作り直されたとき。旧 GUID のエントリが同じ
+  アドレスのまま残り、`DuplicateAddress` の報告が自然には消えないためである。ブランチ切替の途中のときは Cancel し、
+  解決されていないパッケージは先に導入・修正する。取得前の Git LFS ファイルは GUID を持ったまま壊れた
+  アセットとして残るため、一覧には出ない。[適用と運用: トラブルシューティング](Documentation~/operations.ja.md#トラブルシューティング)を参照。
 
 ### Fixed
 
-- Snapshot Restore と `Undo Last Apply` が、アセットの存在しない GUID のエントリを作り直さなくなった。従来はそうした GUID に対して `CreateOrMoveEntry` を呼んでおり、パスが解決できない場合は `ReadOnly` の placeholder エントリを、削除直後でパスが引ける場合は通常のエントリを作っていた。今後はそのエントリをスキップし、issues に報告する。これは観測できる挙動の変化である。従来は削除済みアセットのエントリを戻していた復元が、そのエントリを残さず、報告に出すようになる。
-- `Undo Last Apply` の確認ダイアログが、追加・変更されないエントリ（スキップされるもの）まで件数に含めていた。スキップ件数を別行で示すようにした。
+- Snapshot Restore と `Undo Last Apply` が、アセットの存在しない GUID のエントリを作り直さなくなった。従来はそうした GUID に対して `CreateOrMoveEntry` を呼んでおり、パスが解決できない場合は `ReadOnly` の placeholder エントリを、削除直後でパスが引ける場合は通常のエントリを作っていた。今後はそのエントリをスキップし、issues に報告する（アセットが戻ったら再度 Restore する旨の一言つき。ディスクにはあるが未インポートのアセットは、Refresh してから再度 Restore するよう促す別の文言で報告する）。Snapshot Manager からの Restore と `Undo Last Apply` は、確認ダイアログの前に `AssetDatabase.Refresh()` を呼ぶ。これは観測できる挙動の変化である。従来は削除済みアセットのエントリを戻していた復元が、そのエントリを残さず、報告に出すようになる。
+- `Undo Last Apply` の確認ダイアログが、追加・変更されないエントリ（スキップされるもの）まで件数に含めていた。スキップ件数を別行で示すようにした。完了ログも同様に `X of N entries` と表示する。
 - Snapshot Manager の Restore 完了表示が、スキップしたエントリも復元件数に数えていた。`Restored X of N entry/entries` と表示するようにした。
 - 衝突相手のアセットが存在しないアドレスの `DuplicateAddress` メッセージで、その旨を示し、`Tools/AddressTeller/Remove Entries for Missing Assets...` へ誘導するようにした。
 

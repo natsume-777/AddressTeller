@@ -414,7 +414,7 @@ namespace AddressTeller.Editor.Tests
         [Test]
         public void Remover_EmptyTargets_ReturnsEmptyLists()
         {
-            var (removed, skipped) = MissingAssetEntryRemover.Remove(new List<MissingAssetEntry>());
+            var (removed, skipped, _) = MissingAssetEntryRemover.Remove(new List<MissingAssetEntry>());
 
             Assert.IsEmpty(removed);
             Assert.IsEmpty(skipped);
@@ -427,7 +427,7 @@ namespace AddressTeller.Editor.Tests
             _settings.CreateOrMoveEntry(MissingGuidA, _otherGroup).SetAddress("A");
             var targets = MissingAssetEntryFinder.Find(_settings);
 
-            var (removed, skipped) = MissingAssetEntryRemover.Remove(targets);
+            var (removed, skipped, _) = MissingAssetEntryRemover.Remove(targets);
 
             Assert.AreEqual(targets.Select(t => t.Guid).ToArray(), removed.Select(t => t.Guid).ToArray());
             Assert.IsEmpty(skipped);
@@ -445,7 +445,7 @@ namespace AddressTeller.Editor.Tests
             Assert.AreEqual(2, targets.Count, "前提: 列挙の時点では両方 Missing。");
 
             back.Restore();
-            var (removed, skipped) = MissingAssetEntryRemover.Remove(targets);
+            var (removed, skipped, _) = MissingAssetEntryRemover.Remove(targets);
 
             Assert.AreEqual(new[] { MissingGuidA }, removed.Select(t => t.Guid).ToArray());
             Assert.AreEqual(new[] { back.Guid }, skipped.Select(t => t.Guid).ToArray());
@@ -653,7 +653,7 @@ namespace AddressTeller.Editor.Tests
             var back = RegisterAndDeleteViaFileSystem("CameBack", _group, "CameBack");
 
             LogAssert.Expect(LogType.Warning, new Regex("Kept entry because its asset exists again: guid=" + back.Guid));
-            LogAssert.Expect(LogType.Log, new Regex(@"Removed 0 entry/entries for missing assets \(1 kept because the asset exists again\)"));
+            LogAssert.Expect(LogType.Log, new Regex(@"Removed 0 entry/entries for missing assets \(1 kept because the asset exists again, 0 kept"));
             var removed = AddressTellerMissingEntryMenu.Run(_settings, Confirm(true, onConfirm: back.Restore));
 
             Assert.IsEmpty(removed);
