@@ -26,11 +26,11 @@ namespace AddressTeller.Editor
         AbortedSnapshotFailed = 4,
 
         /// <summary>
-        /// 確認とスナップショットを経たが、削除の時点で対象のアセットが戻っていた、または取り込み待ちになっていて
-        /// 何も削除しなかった（<see cref="MissingAssetRepairResult.SkippedRestored"/> か
+        /// 確認とスナップショットを経たが、削除の時点で対象のアセットが戻っていた、または取り込み待ち
+        /// （未インポート、または .meta を読めず判定できない）になっていて、何も削除せず全件を残した（<see cref="MissingAssetRepairResult.SkippedRestored"/> か
         /// <see cref="MissingAssetRepairResult.SkippedPendingImport"/> が1件以上）。
         /// </summary>
-        AllRestoredBeforeRemoval = 5,
+        AllKeptBeforeRemoval = 5,
     }
 
     /// <summary><see cref="MissingAssetEntryRepairService.Execute"/> の結果。</summary>
@@ -57,10 +57,11 @@ namespace AddressTeller.Editor
         public int PendingImportCount { get; }
 
         /// <summary>
-        /// manifest.json に書かれているのに、解決されていない（登録されていない、またはエラー状態の）パッケージ名。
-        /// 該当エントリのアセットがそのパッケージのものなら、導入後に再実行した方がよい。
+        /// manifest.json に書かれているのに解決されていないパッケージの照合結果。<see cref="UnresolvedPackageCheck.Checked"/> が
+        /// false のときは照合できておらず、「未解決は無い」とは言えない。未解決のパッケージ内のアセットは、パスを引けず
+        /// 存在しないように見えるため、導入後に再実行した方がよい。
         /// </summary>
-        public IReadOnlyList<string> UnresolvedPackages { get; }
+        public UnresolvedPackageCheck PackageCheck { get; }
 
         /// <summary><see cref="MissingAssetRepairOutcome.AbortedDuplicateGuid"/> のときの重複の詳細。それ以外は空。</summary>
         public IReadOnlyList<ValidationResult> DuplicateDetails { get; }
@@ -73,7 +74,7 @@ namespace AddressTeller.Editor
             string errorMessage = null,
             IReadOnlyList<ValidationResult> duplicateDetails = null,
             int pendingImportCount = 0,
-            IReadOnlyList<string> unresolvedPackages = null,
+            UnresolvedPackageCheck packageCheck = null,
             IReadOnlyList<MissingAssetEntry> skippedPendingImport = null)
         {
             Outcome = outcome;
@@ -84,7 +85,7 @@ namespace AddressTeller.Editor
             DuplicateDetails = duplicateDetails ?? Array.Empty<ValidationResult>();
             PendingImportCount = pendingImportCount;
             SkippedPendingImport = skippedPendingImport ?? Array.Empty<MissingAssetEntry>();
-            UnresolvedPackages = unresolvedPackages ?? Array.Empty<string>();
+            PackageCheck = packageCheck ?? UnresolvedPackageCheck.Failed("The package check was not run.");
         }
     }
 }

@@ -112,7 +112,7 @@ namespace AddressTeller.Editor
                 var displayPath = existence == AssetExistence.Missing
                     ? "(asset no longer exists — remove with Tools/AddressTeller/Remove Entries for Missing Assets...)"
                     : existence == AssetExistence.PendingImport
-                        ? $"{asset.Path} (not imported yet — refresh the AssetDatabase)"
+                        ? $"{asset.Path} (not imported yet, or its .meta could not be read — refresh the AssetDatabase)"
                         : asset.Path;
                 sb.Append($"\n  {displayPath} (guid={asset.Guid})");
             }

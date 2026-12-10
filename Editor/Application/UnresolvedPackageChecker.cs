@@ -16,70 +16,78 @@ namespace AddressTeller.Editor
     /// </summary>
     internal static class UnresolvedPackageChecker
     {
-        /// <summary>現在のプロジェクトの manifest と、登録済みパッケージを照合する。読めなければ空を返す。</summary>
-        public static IReadOnlyList<string> Find()
+        /// <summary>
+        /// 現在のプロジェクトの manifest と、登録済みパッケージを照合する。読めない・照合できないときは
+        /// <see cref="UnresolvedPackageCheck.Checked"/> が false の結果を返す（例外は投げない）。
+        /// </summary>
+        public static UnresolvedPackageCheck Find()
         {
             try
             {
                 var manifestPath = Path.GetFullPath(Path.Combine("Packages", "manifest.json"));
-                if (!File.Exists(manifestPath)) return Array.Empty<string>();
+                if (!File.Exists(manifestPath))
+                    return UnresolvedPackageCheck.Failed("Packages/manifest.json was not found.");
 
                 var resolved = PackageInfo.GetAllRegisteredPackages()
                     .Where(p => p.errors == null || p.errors.Length == 0)
                     .Select(p => p.name);
-                return FindUnresolved(File.ReadAllText(manifestPath), resolved);
+                return Check(File.ReadAllText(manifestPath), resolved);
             }
-            catch (Exception)
+            catch (Exception e)
             {
-                // 警告の材料に過ぎないので、読めなくても修復自体は止めない。
-                return Array.Empty<string>();
+                // 警告の材料に過ぎないので、照合できなくても修復自体は止めない。呼び出し側が結果で判断する。
+                return UnresolvedPackageCheck.Failed(e.Message);
             }
         }
 
         /// <summary>
         /// manifest.json のテキストの dependencies のキーのうち、<paramref name="resolvedPackageNames"/> に
-        /// 含まれないものを Ordinal 昇順で返す。dependencies が読み取れなければ空を返す。
+        /// 含まれないものを Ordinal 昇順で返す。dependencies が読み取れなければ、照合できなかった結果を返す。
         /// </summary>
-        public static IReadOnlyList<string> FindUnresolved(string manifestJson, IEnumerable<string> resolvedPackageNames)
+        public static UnresolvedPackageCheck Check(string manifestJson, IEnumerable<string> resolvedPackageNames)
         {
+            if (!TryReadDependencyNames(manifestJson, out var names))
+                return UnresolvedPackageCheck.Failed("The dependencies of Packages/manifest.json could not be read.");
+
             var resolved = new HashSet<string>(resolvedPackageNames ?? Enumerable.Empty<string>(), StringComparer.Ordinal);
-            return ReadDependencyNames(manifestJson)
+            return UnresolvedPackageCheck.Succeeded(names
                 .Where(name => !resolved.Contains(name))
                 .OrderBy(name => name, StringComparer.Ordinal)
-                .ToList();
+                .ToList());
         }
 
-        /// <summary>manifest の dependencies オブジェクトのキーを読む。値は文字列のみを想定する。</summary>
-        internal static IReadOnlyList<string> ReadDependencyNames(string json)
+        /// <summary>manifest の dependencies オブジェクトのキーを読む。値は文字列のみを想定する。読めなければ false。</summary>
+        internal static bool TryReadDependencyNames(string json, out List<string> names)
         {
-            var names = new List<string>();
-            if (string.IsNullOrEmpty(json)) return names;
+            names = new List<string>();
+            if (string.IsNullOrEmpty(json)) return false;
 
             var i = json.IndexOf("\"dependencies\"", StringComparison.Ordinal);
-            if (i < 0) return names;
+            if (i < 0) return false;
 
             i = json.IndexOf('{', i);
-            if (i < 0) return names;
+            if (i < 0) return false;
             i++;
 
             while (true)
             {
                 SkipWhitespace(json, ref i);
-                if (i >= json.Length || json[i] == '}') break;
+                if (i >= json.Length) return false;
+                if (json[i] == '}') break;
 
-                if (!TryReadString(json, ref i, out var key)) return new List<string>();
+                if (!TryReadString(json, ref i, out var key)) return false;
                 SkipWhitespace(json, ref i);
-                if (i >= json.Length || json[i] != ':') return new List<string>();
+                if (i >= json.Length || json[i] != ':') return false;
                 i++;
                 SkipWhitespace(json, ref i);
-                if (!TryReadString(json, ref i, out _)) return new List<string>();
+                if (!TryReadString(json, ref i, out _)) return false;
                 names.Add(key);
 
                 SkipWhitespace(json, ref i);
                 if (i < json.Length && json[i] == ',') i++;
             }
 
-            return names;
+            return true;
         }
 
         private static void SkipWhitespace(string s, ref int i)

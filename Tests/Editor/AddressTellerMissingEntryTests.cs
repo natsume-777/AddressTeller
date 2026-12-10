@@ -211,6 +211,9 @@ namespace AddressTeller.Editor.Tests
         }
 
         /// <summary>Run に渡す確認関数。受け取った一覧を記録し、answer を返す。</summary>
+        private static Func<IReadOnlyList<MissingAssetEntry>, UnresolvedPackageCheck, bool> MenuConfirm(Func<IReadOnlyList<MissingAssetEntry>, bool> confirm)
+            => (entries, _) => confirm(entries);
+
         private static Func<IReadOnlyList<MissingAssetEntry>, bool> Confirm(bool answer, List<IReadOnlyList<MissingAssetEntry>> received = null)
             => entries =>
             {
@@ -421,8 +424,8 @@ namespace AddressTeller.Editor.Tests
         [Test]
         public void MenuRun_NullArguments_Throw()
         {
-            Assert.Throws<ArgumentNullException>(() => AddressTellerMissingEntryMenu.Run(null, Confirm(true)));
-            Assert.Throws<ArgumentNullException>(() => AddressTellerMissingEntryMenu.Run(_settings, (Func<IReadOnlyList<MissingAssetEntry>, bool>)null));
+            Assert.Throws<ArgumentNullException>(() => AddressTellerMissingEntryMenu.Run(null, MenuConfirm(Confirm(true))));
+            Assert.Throws<ArgumentNullException>(() => AddressTellerMissingEntryMenu.Run(_settings, (Func<IReadOnlyList<MissingAssetEntry>, UnresolvedPackageCheck, bool>)null));
         }
 
         [Test]
@@ -431,7 +434,7 @@ namespace AddressTeller.Editor.Tests
             _settings.CreateOrMoveEntry(MissingGuidB, _otherGroup).SetAddress("B");
             _settings.CreateOrMoveEntry(MissingGuidA, _group).SetAddress("A");
 
-            var removed = AddressTellerMissingEntryMenu.Run(_settings, Confirm(true));
+            var removed = AddressTellerMissingEntryMenu.Run(_settings, MenuConfirm(Confirm(true)));
 
             Assert.AreEqual(new[] { MissingGuidA, MissingGuidB }, removed.Select(e => e.Guid).ToArray());
             Assert.IsNull(_settings.FindAssetEntry(MissingGuidA));
@@ -448,7 +451,7 @@ namespace AddressTeller.Editor.Tests
             _settings.CreateOrMoveEntry(MissingGuidA, _group).SetAddress("Gone");
 
             LogAssert.Expect(LogType.Error, new Regex(Regex.Escape("[AddressTeller] Remove Entries for Missing Assets aborted:")));
-            var removed = AddressTellerMissingEntryMenu.Run(_settings, Confirm(true));
+            var removed = AddressTellerMissingEntryMenu.Run(_settings, MenuConfirm(Confirm(true)));
 
             Assert.IsEmpty(removed);
             Assert.IsNotNull(_settings.FindAssetEntry(MissingGuidA), "戻せない削除をしないよう、スナップショットに失敗したら削除しない。");
@@ -465,7 +468,7 @@ namespace AddressTeller.Editor.Tests
                 AddressTellerService.ValidateAll(_settings, NullProgressReporter.Instance, rules).Any(i => i.Status == ValidationStatus.DuplicateAddress),
                 "前提: 修復前は DuplicateAddress が出ている。");
 
-            var removed = AddressTellerMissingEntryMenu.Run(_settings, Confirm(true));
+            var removed = AddressTellerMissingEntryMenu.Run(_settings, MenuConfirm(Confirm(true)));
 
             Assert.AreEqual(new[] { oldGuid }, removed.Select(e => e.Guid).ToArray());
             Assert.IsNull(_settings.FindAssetEntry(oldGuid));

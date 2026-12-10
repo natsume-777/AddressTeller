@@ -140,6 +140,9 @@ namespace AddressTeller.Editor.Tests
                 return answer;
             };
 
+        private static Func<IReadOnlyList<MissingAssetEntry>, UnresolvedPackageCheck, bool> MenuConfirm(Func<IReadOnlyList<MissingAssetEntry>, bool> confirm)
+            => (entries, _) => confirm(entries);
+
         private string[] ClearSnapshotFiles()
             => Directory.Exists(ClearFolder) ? Directory.GetFiles(ClearFolder, "*.json") : Array.Empty<string>();
 
@@ -574,13 +577,13 @@ namespace AddressTeller.Editor.Tests
         }
 
         [Test]
-        public void Execute_AllAssetsCameBackInsideConfirm_ReturnsAllRestoredBeforeRemoval_KeepsEntries_AndKeepsSnapshot()
+        public void Execute_AllAssetsCameBackInsideConfirm_ReturnsAllKeptBeforeRemoval_KeepsEntries_AndKeepsSnapshot()
         {
             var back = RegisterAndDeleteViaFileSystem("CameBack", _group, "CameBack");
 
             var result = MissingAssetEntryRepairService.Execute(_settings, Confirm(true, onConfirm: back.Restore));
 
-            Assert.AreEqual(MissingAssetRepairOutcome.AllRestoredBeforeRemoval, result.Outcome);
+            Assert.AreEqual(MissingAssetRepairOutcome.AllKeptBeforeRemoval, result.Outcome);
             Assert.IsEmpty(result.Removed);
             Assert.AreEqual(new[] { back.Guid }, result.SkippedRestored.Select(e => e.Guid).ToArray());
             Assert.IsNotNull(result.SnapshotPath, "確認の後にスナップショットは取っている。");
@@ -642,7 +645,7 @@ namespace AddressTeller.Editor.Tests
         {
             LogAssert.Expect(LogType.Log, new Regex("No entries for missing assets were found"));
 
-            var removed = AddressTellerMissingEntryMenu.Run(_settings, Confirm(true));
+            var removed = AddressTellerMissingEntryMenu.Run(_settings, MenuConfirm(Confirm(true)));
 
             Assert.IsEmpty(removed);
         }
@@ -654,7 +657,7 @@ namespace AddressTeller.Editor.Tests
 
             LogAssert.Expect(LogType.Warning, new Regex("Kept entry because its asset exists again: guid=" + back.Guid));
             LogAssert.Expect(LogType.Log, new Regex(@"Removed 0 entry/entries for missing assets \(1 kept because the asset exists again, 0 kept"));
-            var removed = AddressTellerMissingEntryMenu.Run(_settings, Confirm(true, onConfirm: back.Restore));
+            var removed = AddressTellerMissingEntryMenu.Run(_settings, MenuConfirm(Confirm(true, onConfirm: back.Restore)));
 
             Assert.IsEmpty(removed);
             Assert.IsNotNull(_settings.FindAssetEntry(back.Guid));

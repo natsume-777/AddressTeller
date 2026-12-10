@@ -18,6 +18,7 @@ namespace AddressTeller.Editor
         /// <summary>
         /// ファイルと .meta はディスクにあり GUID も一致するが、AssetDatabase にまだ反映されていない
         /// （Unity の外で書き戻された直後など。Refresh すれば Exists になる）。
+        /// .meta を読めず判定できなかった場合もここに含める（消さない側に倒すため。理由は区別しない）。
         /// </summary>
         PendingImport = 2,
     }

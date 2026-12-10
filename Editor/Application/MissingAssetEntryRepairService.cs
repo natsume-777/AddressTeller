@@ -24,19 +24,19 @@ namespace AddressTeller.Editor
         /// Missing と判定される）。ファイルと .meta がディスクにある取り込み待ちのエントリは対象から外し、
         /// 件数を <see cref="MissingAssetRepairResult.PendingImportCount"/> に載せる。
         /// </remarks>
-        /// <param name="unresolvedPackages">
-        /// 解決されていないパッケージ名。null なら <see cref="UnresolvedPackageChecker.Find"/> で調べる
+        /// <param name="packageCheck">
+        /// 解決されていないパッケージの照合結果。null なら <see cref="UnresolvedPackageChecker.Find"/> で調べる
         /// （確認ダイアログの警告に使うため、呼び出し側が先に調べて渡してもよい）。結果にそのまま載る。
         /// </param>
         public static MissingAssetRepairResult Execute(
             AddressableAssetSettings settings,
             Func<IReadOnlyList<MissingAssetEntry>, bool> confirm,
-            IReadOnlyList<string> unresolvedPackages = null)
+            UnresolvedPackageCheck packageCheck = null)
         {
             if (settings == null) throw new ArgumentNullException(nameof(settings));
             if (confirm == null) throw new ArgumentNullException(nameof(confirm));
 
-            unresolvedPackages ??= UnresolvedPackageChecker.Find();
+            packageCheck ??= UnresolvedPackageChecker.Find();
 
             // 同一 guid が複数グループにあると、どのエントリが対象か AddressTeller には決められない。
             // スナップショットも重複 guid を含むと読み込めなくなるため、取得より前に中止する。
@@ -48,7 +48,7 @@ namespace AddressTeller.Editor
                     MissingAssetRepairOutcome.AbortedDuplicateGuid,
                     errorMessage: "The same asset has an entry in two or more Addressables groups at once.",
                     duplicateDetails: duplicates,
-                    unresolvedPackages: unresolvedPackages);
+                    packageCheck: packageCheck);
             }
 
             var scan = MissingAssetEntryFinder.Scan(settings);
@@ -58,7 +58,7 @@ namespace AddressTeller.Editor
                 return new MissingAssetRepairResult(
                     MissingAssetRepairOutcome.NothingToRemove,
                     pendingImportCount: scan.PendingImportCount,
-                    unresolvedPackages: unresolvedPackages);
+                    packageCheck: packageCheck);
             }
 
             if (!confirm(targets))
@@ -66,7 +66,7 @@ namespace AddressTeller.Editor
                 return new MissingAssetRepairResult(
                     MissingAssetRepairOutcome.Cancelled,
                     pendingImportCount: scan.PendingImportCount,
-                    unresolvedPackages: unresolvedPackages);
+                    packageCheck: packageCheck);
             }
 
             // Clear と同じく、削除前の状態を全件保持の Clear フォルダへ保存する（Snapshot Manager から Restore できる）。
@@ -78,22 +78,23 @@ namespace AddressTeller.Editor
                     MissingAssetRepairOutcome.AbortedSnapshotFailed,
                     errorMessage: snapshotError,
                     pendingImportCount: scan.PendingImportCount,
-                    unresolvedPackages: unresolvedPackages);
+                    packageCheck: packageCheck);
             }
 
             var (removed, skippedRestored, skippedPendingImport) = MissingAssetEntryRemover.Remove(targets);
-            // Remover は既にグループから外れていた要素をどちらの一覧にも入れない。全件がそうだった場合
+            // Remover は既にグループから外れていた要素を、Removed / SkippedRestored / SkippedPendingImport の
+            // どの一覧にも入れない。全件がそうだった場合
             // （確認の間に別経路で消えた等）は、削除も復活もないので NothingToRemove とする。
             var outcome = removed.Count > 0
                 ? MissingAssetRepairOutcome.Removed
                 : skippedRestored.Count > 0 || skippedPendingImport.Count > 0
-                    ? MissingAssetRepairOutcome.AllRestoredBeforeRemoval
+                    ? MissingAssetRepairOutcome.AllKeptBeforeRemoval
                     : MissingAssetRepairOutcome.NothingToRemove;
 
             return new MissingAssetRepairResult(
                 outcome, removed, skippedRestored, snapshotPath,
                 pendingImportCount: scan.PendingImportCount,
-                unresolvedPackages: unresolvedPackages,
+                packageCheck: packageCheck,
                 skippedPendingImport: skippedPendingImport);
         }
     }

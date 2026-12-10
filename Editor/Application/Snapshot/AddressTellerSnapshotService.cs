@@ -334,7 +334,7 @@ namespace AddressTeller.Editor
                 case AssetExistence.Missing:
                     return new RestoreEntryClassification(null, $"Asset no longer exists for GUID '{entry.Guid}' (group '{entry.GroupName}'). Skipped. Restore again once the asset is back.");
                 case AssetExistence.PendingImport:
-                    return new RestoreEntryClassification(null, $"Asset for GUID '{entry.Guid}' (group '{entry.GroupName}') is not imported yet. Skipped. Refresh the AssetDatabase and restore again.");
+                    return new RestoreEntryClassification(null, $"Asset for GUID '{entry.Guid}' (group '{entry.GroupName}') is on disk but not imported yet, or its .meta could not be read. Skipped. Refresh the AssetDatabase and restore again.");
             }
 
             return new RestoreEntryClassification(group, null);

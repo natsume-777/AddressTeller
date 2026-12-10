@@ -278,7 +278,7 @@ namespace AddressTeller.Editor.Tests
             _settings.CreateOrMoveEntry(guid, _group).SetAddress("Pending");
             WriteToDisk(path, "hello", guid, TextImporterBlock);
 
-            var result = MissingAssetEntryRepairService.Execute(_settings, _ => true, new string[0]);
+            var result = MissingAssetEntryRepairService.Execute(_settings, _ => true, UnresolvedPackageCheck.Succeeded(new string[0]));
 
             Assert.AreEqual(MissingAssetRepairOutcome.NothingToRemove, result.Outcome);
             Assert.AreEqual(1, result.PendingImportCount);
@@ -298,21 +298,22 @@ namespace AddressTeller.Editor.Tests
                     WriteToDisk(path, "hello", guid, TextImporterBlock);
                     return true;
                 },
-                new string[0]);
+                UnresolvedPackageCheck.Succeeded(new string[0]));
 
             Assert.IsEmpty(result.Removed);
             Assert.IsEmpty(result.SkippedRestored);
             Assert.AreEqual(new[] { guid }, result.SkippedPendingImport.Select(e => e.Guid).ToArray());
-            Assert.AreEqual(MissingAssetRepairOutcome.AllRestoredBeforeRemoval, result.Outcome);
+            Assert.AreEqual(MissingAssetRepairOutcome.AllKeptBeforeRemoval, result.Outcome);
             Assert.IsNotNull(_settings.FindAssetEntry(guid), "取り込み待ちのエントリは削除しない。");
         }
 
         [Test]
         public void Execute_CarriesUnresolvedPackagesIntoTheResult()
         {
-            var result = MissingAssetEntryRepairService.Execute(_settings, _ => true, new[] { "com.example.not-installed" });
+            var result = MissingAssetEntryRepairService.Execute(_settings, _ => true, UnresolvedPackageCheck.Succeeded(new[] { "com.example.not-installed" }));
 
-            Assert.AreEqual(new[] { "com.example.not-installed" }, result.UnresolvedPackages.ToArray());
+            Assert.IsTrue(result.PackageCheck.Checked);
+            Assert.AreEqual(new[] { "com.example.not-installed" }, result.PackageCheck.Names.ToArray());
         }
 
         [Test]
@@ -367,10 +368,10 @@ namespace AddressTeller.Editor.Tests
             LogAssert.Expect(LogType.Warning, new Regex("scripts are compiling"));
             var removed = AddressTellerMissingEntryMenu.Run(
                 _settings,
-                _ => { confirmCount++; return true; },
+                (_, __) => { confirmCount++; return true; },
                 () => refreshCount++,
                 () => true,
-                () => new string[0]);
+                () => UnresolvedPackageCheck.Succeeded(new string[0]));
 
             Assert.AreEqual(1, refreshCount);
             Assert.AreEqual(0, confirmCount, "コンパイル中なら確認も出さない。");
@@ -382,7 +383,7 @@ namespace AddressTeller.Editor.Tests
         {
             var refreshCount = 0;
 
-            var removed = AddressTellerMissingEntryMenu.Run(_settings, _ => true, () => refreshCount++, () => false, () => new string[0]);
+            var removed = AddressTellerMissingEntryMenu.Run(_settings, (_, __) => true, () => refreshCount++, () => false, () => UnresolvedPackageCheck.Succeeded(new string[0]));
 
             Assert.AreEqual(1, refreshCount);
             Assert.IsEmpty(removed);
@@ -409,17 +410,68 @@ namespace AddressTeller.Editor.Tests
             const string manifest = "{\n  \"dependencies\": {\n    \"com.a.one\": \"1.0.0\",\n    \"com.b.two\": \"file:../two\",\n" +
                                     "    \"com.c.three\": \"https://example.com/three.git#v1\"\n  },\n  \"scopedRegistries\": [ { \"name\": \"x\", \"scopes\": [\"com.d\"] } ]\n}";
 
-            var unresolved = UnresolvedPackageChecker.FindUnresolved(manifest, new[] { "com.a.one", "com.unrelated" });
+            var check = UnresolvedPackageChecker.Check(manifest, new[] { "com.a.one", "com.unrelated" });
 
-            Assert.AreEqual(new[] { "com.b.two", "com.c.three" }, unresolved.ToArray());
+            Assert.IsTrue(check.Checked);
+            Assert.IsNull(check.Error);
+            Assert.AreEqual(new[] { "com.b.two", "com.c.three" }, check.Names.ToArray());
         }
 
         [Test]
-        public void UnresolvedPackageChecker_UnreadableManifest_ReturnsEmpty()
+        public void UnresolvedPackageChecker_UnreadableManifest_IsNotCheckedRatherThanEmpty()
         {
-            Assert.IsEmpty(UnresolvedPackageChecker.FindUnresolved(null, new string[0]));
-            Assert.IsEmpty(UnresolvedPackageChecker.FindUnresolved("{}", new string[0]));
-            Assert.IsEmpty(UnresolvedPackageChecker.FindUnresolved("{ \"dependencies\": { \"a\" 1 } }", new string[0]));
+            // 読めなかったことを「未解決は無い」と取り違えないよう、Checked=false で区別する。
+            foreach (var manifest in new[] { null, "", "{}", "{ \"dependencies\": { \"a\" 1 } }", "{ \"dependencies\": { \"a\": \"1\"" })
+            {
+                var check = UnresolvedPackageChecker.Check(manifest, new string[0]);
+
+                Assert.IsFalse(check.Checked, manifest ?? "(null)");
+                Assert.IsNotEmpty(check.Error);
+                Assert.IsEmpty(check.Names);
+            }
+        }
+
+        [Test]
+        public void UnresolvedPackageChecker_EmptyDependencies_IsCheckedWithNoNames()
+        {
+            var check = UnresolvedPackageChecker.Check("{ \"dependencies\": { } }", new string[0]);
+
+            Assert.IsTrue(check.Checked);
+            Assert.IsEmpty(check.Names);
+        }
+
+        [Test]
+        public void UnresolvedPackageChecker_Find_OnThisProject_IsChecked()
+        {
+            // 実環境では manifest も Package Manager も読めるので、照合できた結果になる。
+            Assert.IsTrue(UnresolvedPackageChecker.Find().Checked);
+        }
+
+        [Test]
+        public void Execute_CarriesAFailedPackageCheckIntoTheResult()
+        {
+            var result = MissingAssetEntryRepairService.Execute(_settings, _ => true, UnresolvedPackageCheck.Failed("boom"));
+
+            Assert.IsFalse(result.PackageCheck.Checked);
+            Assert.AreEqual("boom", result.PackageCheck.Error);
+        }
+
+        [Test]
+        public void MenuRun_WhenThePackageCheckFails_LogsOnceAndStillRuns()
+        {
+            var guid = NewGuid();
+            _settings.CreateOrMoveEntry(guid, _group).SetAddress("Gone");
+            UnresolvedPackageCheck received = null;
+
+            LogAssert.Expect(LogType.Warning, new Regex("Could not check for unresolved packages \\(boom\\)"));
+            var removed = AddressTellerMissingEntryMenu.Run(
+                _settings,
+                (entries, check) => { received = check; return false; },
+                null, null,
+                () => UnresolvedPackageCheck.Failed("boom"));
+
+            Assert.IsFalse(received.Checked, "確認関数には照合できなかった事実も渡る。");
+            Assert.IsEmpty(removed);
         }
 
 
@@ -523,17 +575,17 @@ namespace AddressTeller.Editor.Tests
         {
             _settings.CreateOrMoveEntry(NewGuid(), _group).SetAddress("Gone");
             var order = new List<string>();
-            string[] received = null;
+            UnresolvedPackageCheck received = null;
 
             AddressTellerMissingEntryMenu.Run(
                 _settings,
                 (entries, packages) => { order.Add("confirm"); received = packages; return false; },
                 () => order.Add("refresh"),
                 () => false,
-                () => { order.Add("find"); return new[] { "com.example.pkg" }; });
+                () => { order.Add("find"); return UnresolvedPackageCheck.Succeeded(new[] { "com.example.pkg" }); });
 
             Assert.AreEqual(new[] { "refresh", "find", "confirm" }, order.ToArray(), "パッケージの照合は Refresh の後。");
-            Assert.AreEqual(new[] { "com.example.pkg" }, received);
+            Assert.AreEqual(new[] { "com.example.pkg" }, received.Names.ToArray());
         }
 
         [Test]
@@ -546,12 +598,12 @@ namespace AddressTeller.Editor.Tests
             LogAssert.Expect(LogType.Log, new Regex("0 kept because the asset exists again, 1 kept because the asset is not imported yet"));
             AddressTellerMissingEntryMenu.Run(
                 _settings,
-                _ =>
+                (_, __) =>
                 {
                     WriteToDisk(path, "hello", guid, TextImporterBlock);
                     return true;
                 },
-                null, null, () => new string[0]);
+                null, null, () => UnresolvedPackageCheck.Succeeded(new string[0]));
         }
     }
 }

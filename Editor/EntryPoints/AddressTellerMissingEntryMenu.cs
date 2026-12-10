@@ -46,41 +46,26 @@ namespace AddressTeller.Editor
         }
 
         /// <summary>
-        /// <see cref="Run(AddressableAssetSettings, Func{IReadOnlyList{MissingAssetEntry}, string[], bool}, Action, Func{bool}, Func{string[]})"/>
-        /// の、確認が解決されていないパッケージ名を必要としない版。
-        /// </summary>
-        internal static IReadOnlyList<MissingAssetEntry> Run(
-            AddressableAssetSettings settings,
-            Func<IReadOnlyList<MissingAssetEntry>, bool> confirm,
-            Action refresh = null,
-            Func<bool> isCompiling = null,
-            Func<string[]> findUnresolvedPackages = null)
-        {
-            if (confirm == null) throw new ArgumentNullException(nameof(confirm));
-            return Run(settings, (entries, _) => confirm(entries), refresh, isCompiling, findUnresolvedPackages);
-        }
-
-        /// <summary>
         /// メニューのコア処理。安全手順は <see cref="MissingAssetEntryRepairService"/> が持ち、ここでは
         /// 結果をログに出すだけ。確認を <paramref name="confirm"/> に委ねる（EditMode テストが実モーダルを開かずに
         /// 検証できるようにするための注入点）。
         /// </summary>
         /// <returns>削除したエントリ（GroupName、Guid の Ordinal 順）。対象が無い・中止した場合は空。</returns>
-        /// <param name="confirm">対象と、解決されていないパッケージ名を受け取る確認関数。</param>
+        /// <param name="confirm">対象と、パッケージの照合結果を受け取る確認関数。</param>
         /// <param name="refresh">
         /// 判定より前に呼ぶ AssetDatabase.Refresh の注入点。null なら Refresh しない（テスト用）。
         /// </param>
         /// <param name="isCompiling">Refresh の後のコンパイル中判定。コンパイル中なら何もせず中止する。</param>
         /// <param name="findUnresolvedPackages">
-        /// 解決されていないパッケージ名を調べる関数。Refresh の後に一度だけ呼ぶ（Refresh 前だと、取り込み前の
+        /// 解決されていないパッケージを照合する関数。Refresh の後に一度だけ呼ぶ（Refresh 前だと、取り込み前の
         /// 状態で照合してしまうため）。null なら <see cref="UnresolvedPackageChecker.Find"/>。
         /// </param>
         internal static IReadOnlyList<MissingAssetEntry> Run(
             AddressableAssetSettings settings,
-            Func<IReadOnlyList<MissingAssetEntry>, string[], bool> confirm,
+            Func<IReadOnlyList<MissingAssetEntry>, UnresolvedPackageCheck, bool> confirm,
             Action refresh = null,
             Func<bool> isCompiling = null,
-            Func<string[]> findUnresolvedPackages = null)
+            Func<UnresolvedPackageCheck> findUnresolvedPackages = null)
         {
             if (settings == null) throw new ArgumentNullException(nameof(settings));
             if (confirm == null) throw new ArgumentNullException(nameof(confirm));
@@ -88,11 +73,13 @@ namespace AddressTeller.Editor
             if (!AssetDatabaseRefreshGate.TryRefresh("Remove Entries for Missing Assets", refresh, isCompiling))
                 return Array.Empty<MissingAssetEntry>();
 
-            var unresolvedPackages = (findUnresolvedPackages != null
+            var packageCheck = findUnresolvedPackages != null
                 ? findUnresolvedPackages()
-                : UnresolvedPackageChecker.Find().ToArray());
+                : UnresolvedPackageChecker.Find();
+            if (!packageCheck.Checked)
+                Debug.LogWarning($"[AddressTeller] Could not check for unresolved packages ({packageCheck.Error}); the unresolved-package warning cannot be shown. Continuing without it.");
 
-            var result = MissingAssetEntryRepairService.Execute(settings, entries => confirm(entries, unresolvedPackages), unresolvedPackages);
+            var result = MissingAssetEntryRepairService.Execute(settings, entries => confirm(entries, packageCheck), packageCheck);
 
             switch (result.Outcome)
             {
@@ -114,13 +101,13 @@ namespace AddressTeller.Editor
                     break;
 
                 case MissingAssetRepairOutcome.Removed:
-                case MissingAssetRepairOutcome.AllRestoredBeforeRemoval:
+                case MissingAssetRepairOutcome.AllKeptBeforeRemoval:
                     foreach (var entry in result.Removed)
                         Debug.LogWarning($"[AddressTeller] Removed entry for missing asset: guid={entry.Guid}, group='{entry.GroupName}', address='{entry.Address}', labels=[{string.Join(", ", entry.Labels)}], cachedPath='{entry.CachedPath}'");
                     foreach (var entry in result.SkippedRestored)
                         Debug.LogWarning($"[AddressTeller] Kept entry because its asset exists again: guid={entry.Guid}, group='{entry.GroupName}', address='{entry.Address}'");
                     foreach (var entry in result.SkippedPendingImport)
-                        Debug.LogWarning($"[AddressTeller] Kept entry because its asset is on disk but not imported yet: guid={entry.Guid}, group='{entry.GroupName}', address='{entry.Address}'");
+                        Debug.LogWarning($"[AddressTeller] Kept entry because its asset is on disk but not imported yet: guid={entry.Guid}, group='{entry.GroupName}', address='{entry.Address}' (or its .meta could not be read)");
 
                     Debug.Log($"[AddressTeller] Removed {result.Removed.Count} entry/entries for missing assets ({result.SkippedRestored.Count} kept because the asset exists again, {result.SkippedPendingImport.Count} kept because the asset is not imported yet){(result.PendingImportCount > 0 ? $" ({result.PendingImportCount} more skipped before confirmation because the asset is not imported yet)" : "")}. Snapshot: {result.SnapshotPath}");
                     break;
@@ -132,7 +119,7 @@ namespace AddressTeller.Editor
             return result.Removed;
         }
 
-        private static bool ConfirmWithDialog(IReadOnlyList<MissingAssetEntry> entries, string[] unresolvedPackages)
+        private static bool ConfirmWithDialog(IReadOnlyList<MissingAssetEntry> entries, UnresolvedPackageCheck packageCheck)
         {
             // ダイアログに載せきれない分も確認できるよう、全件を確認の前に Console へ出す。
             foreach (var entry in entries)
@@ -140,9 +127,9 @@ namespace AddressTeller.Editor
 
             var groupCount = entries.Select(e => e.GroupName).Distinct(StringComparer.Ordinal).Count();
             var sb = new StringBuilder();
-            if (unresolvedPackages.Length > 0)
+            if (packageCheck.Names.Count > 0)
             {
-                sb.Append($"WARNING: unresolved packages in Packages/manifest.json: {string.Join(", ", unresolvedPackages)}. "
+                sb.Append($"WARNING: unresolved packages in Packages/manifest.json: {string.Join(", ", packageCheck.Names)}. "
                     + "Entries for assets in those packages are listed below as missing. Install or fix the packages, then run this command again.\n\n");
             }
 
