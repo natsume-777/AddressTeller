@@ -28,6 +28,38 @@ namespace AddressTeller.Editor
             EditorUtility.DisplayDialog(title, message, "OK");
 
         /// <summary>
+        /// Apply の確認ダイアログ（Apply / Cancel / Details の3択）を表示する処理。引数は順に
+        /// タイトル・メッセージ・ok・cancel・alt のボタン名、戻り値は <see cref="EditorUtility.DisplayDialogComplex"/> と同じ
+        /// （0 = ok、1 = cancel、2 = alt）。既定では EditorUtility.DisplayDialogComplex を呼ぶが、EditMode テストが
+        /// 実モーダルダイアログを開かずに本文・ボタンを検証し、選択を決め打ちできるよう差し替え可能にしている
+        /// （<see cref="s_notifyApplyAborted"/> と同じ「テスト用シーム」の考え方。テストは差し替え後、TearDown で必ず既定値へ戻すこと）。
+        /// </summary>
+        internal static Func<string, string, string, string, string, int> s_confirmApply =
+            (title, message, ok, cancel, alt) => EditorUtility.DisplayDialogComplex(title, message, ok, cancel, alt);
+
+        /// <summary>
+        /// Apply with Validate が問題を検出して中止したとき、その issues を結果ウィンドウへ表示する処理（引数は issues とタイトル）。
+        /// 既定では <see cref="AddressTellerResultWindow"/> を開く。<see cref="s_confirmApply"/> と同じ理由で差し替え可能。
+        /// </summary>
+        internal static Action<IReadOnlyList<ValidationResult>, string> s_showIssuesWindow =
+            (issues, title) => AddressTellerResultWindow.Show(issues, title);
+
+        /// <summary>
+        /// 確認ダイアログの「Details」から、dry-run の差分を結果ウィンドウへ表示する処理（引数は dry-run 結果・タイトル・
+        /// ウィンドウの「Apply with this content」ボタンで呼ばれるコールバック・settings）。
+        /// 既定では <see cref="AddressTellerResultWindow"/> を開く。<see cref="s_confirmApply"/> と同じ理由で差し替え可能。
+        /// </summary>
+        internal static Action<DryRunResult, string, Action, AddressableAssetSettings> s_showPreviewWindow =
+            (dryRun, title, onApply, settings) => AddressTellerResultWindow.Show(dryRun, title, onApply, settings);
+
+        /// <summary>
+        /// Apply が進捗バーのキャンセルで途中終了した（部分適用になった）ことをダイアログで通知する処理。
+        /// 引数はタイトルとメッセージ。既定では EditorUtility.DisplayDialog を呼ぶ。<see cref="s_confirmApply"/> と同じ理由で差し替え可能。
+        /// </summary>
+        internal static Action<string, string> s_notifyApplyCancelled = (title, message) =>
+            EditorUtility.DisplayDialog(title, message, "OK");
+
+        /// <summary>
         /// dry-run の結果が「変化なし」（＝ダイアログを出さずに早期リターンしてよい）かどうかを判定する。
         /// 差分が空で、かつ書き込みを見送るべき問題（IsOk=false）が1件も無ければ true。DuplicateAddress の
         /// うち管理外同士のもの（HasWritableDuplicate=false、IsOk=true）のような通知専用の issue だけが
@@ -75,12 +107,25 @@ namespace AddressTeller.Editor
         /// validateFirst が true の場合は先に ValidateAll を行い、問題があれば中止する。
         /// </summary>
         public static void Run(AddressableAssetSettings settings, bool validateFirst, string title = "AddressTeller - Apply Preview")
+            => Run(settings, validateFirst, title, null, null);
+
+        /// <summary>
+        /// <see cref="Run(AddressableAssetSettings, bool, string)"/> の本体。評価対象のパスとルールを注入可能にした
+        /// オーバーロード（internal）。paths が null の場合は <c>AssetDatabase.GetAllAssetPaths()</c>、rules が null の場合は
+        /// リフレクションによるルール収集（本来の Run() 経由の挙動）を使う。テストからプロジェクトの実アセット・実ルールに
+        /// 依存せず対話フローを決定的に検証するための入口（<see cref="ExecuteApply(AddressableAssetSettings, IReadOnlyList{string}, IReadOnlyList{AddressRuleBase})"/>
+        /// の rules 注入オーバーロードと同じ意図）。
+        /// paths は dry-run と Apply にだけ効く。validateFirst の ValidateAll は paths を受け取らず、プロジェクト全体を見る。
+        /// </summary>
+        internal static void Run(AddressableAssetSettings settings, bool validateFirst, string title, IReadOnlyList<string> paths, IReadOnlyList<AddressRuleBase> rules)
         {
             if (!AddressTellerSettings.EnsureLoaded()) return;
 
             if (validateFirst)
             {
-                var validateIssues = AddressTellerService.ValidateAll(settings);
+                var validateIssues = rules == null
+                    ? AddressTellerService.ValidateAll(settings)
+                    : AddressTellerService.ValidateAll(settings, NullProgressReporter.Instance, rules);
 
                 // validateIssues には GroupWillBeCreated（IsOk=true、AutoCreateMissingGroups による作成予定の提示）や
                 // DuplicateAddress（報告専用。ValidationResult.IsBlocking=false のため中止判定の対象外）が
@@ -90,7 +135,7 @@ namespace AddressTeller.Editor
                     AddressTellerIssueLogger.LogAll(validateIssues);
 
                     Debug.LogError($"[AddressTeller] Apply aborted: Validate found {validateIssues.Count(i => i.IsBlocking)} issue(s).");
-                    AddressTellerResultWindow.Show(validateIssues, title);
+                    s_showIssuesWindow(validateIssues, title);
                     return;
                 }
 
@@ -105,10 +150,10 @@ namespace AddressTeller.Editor
             // 母集合を1回確定し、dry-run と実 Apply で同じ対象パスを使う。
             // 「詳細を見る」でウィンドウを開いている間にアセット構成が変化しても、
             // この paths は更新されない（古いスナップショットに対して Apply される）。意図的な割り切り。
-            var paths = AssetDatabase.GetAllAssetPaths();
+            paths ??= AssetDatabase.GetAllAssetPaths();
 
             // paths はプロジェクト全体なので、1件もマッチしないルールの通知（RuleMatchedNothing）も含めて計算する。
-            var dryRun = AddressTellerSnapshotService.BuildPredictedSnapshot(settings, paths, RuleCollector.CollectEnabledRules(), isFullScan: true);
+            var dryRun = AddressTellerSnapshotService.BuildPredictedSnapshot(settings, paths, rules ?? RuleCollector.CollectEnabledRules(), isFullScan: true);
 
             if (HasNoChanges(dryRun))
             {
@@ -139,17 +184,17 @@ namespace AddressTeller.Editor
             if (noticeIssueCount > 0)
                 message += $" / Notices: {noticeIssueCount}";
 
-            var result = EditorUtility.DisplayDialogComplex(title, message, "Apply", "Cancel", "Details");
+            var result = s_confirmApply(title, message, "Apply", "Cancel", "Details");
 
             switch (result)
             {
                 case 0: // 実行
-                    ExecuteApply(settings, paths, title);
+                    ExecuteApply(settings, paths, title, rules);
                     break;
                 case 1: // キャンセル
                     break;
                 case 2: // 詳細を見る
-                    AddressTellerResultWindow.Show(dryRun, title, () => ExecuteApply(settings, paths, title), settings);
+                    s_showPreviewWindow(dryRun, title, () => ExecuteApply(settings, paths, title, rules), settings);
                     break;
             }
         }
@@ -256,10 +301,9 @@ namespace AddressTeller.Editor
                 // ApplyAll はキャンセル時点までの処理済みアセットへの書き込みを既に完了している（部分適用）。
                 // 巻き戻しは行わないため、その旨を明示してユーザーに伝える。
                 Debug.LogWarning("[AddressTeller] ApplyAll was cancelled by the user. Assets processed before cancellation have already been written (partial apply).");
-                EditorUtility.DisplayDialog(
+                s_notifyApplyCancelled(
                     "AddressTeller - Apply All",
-                    "Apply All was cancelled.\n\nAssets processed before cancellation have already been written (partial apply).",
-                    "OK");
+                    "Apply All was cancelled.\n\nAssets processed before cancellation have already been written (partial apply).");
             }
 
             if (issues.Count == 0)
