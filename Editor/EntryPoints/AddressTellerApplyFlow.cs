@@ -13,7 +13,7 @@ namespace AddressTeller.Editor
     /// </summary>
     internal static class AddressTellerApplyFlow
     {
-        /// <summary>ExecuteApply() の既定タイトル。Run() 経由の呼び出し（title 未指定）で使う。</summary>
+        /// <summary>ExecuteApply() の title 省略オーバーロード（テスト用）が使う既定タイトル。</summary>
         private const string DefaultApplyAllTitle = "AddressTeller - Apply All";
 
         /// <summary>
@@ -68,8 +68,7 @@ namespace AddressTeller.Editor
         /// <see cref="ValidationStatus.UndeclaredRuleOverlap"/> は数えない——Apply All は検証しないので、この issue で
         /// 適用は止まらず、押しても何も書き込まない Apply を確認させるだけになる（内容は <see cref="ReportDryRunNotices"/> がログする）。
         /// </summary>
-        internal static bool HasNoChanges(DryRunResult dryRun) =>
-            dryRun.Diff.IsEmpty && !dryRun.Issues.Any(i => !i.IsOk && i.Status != ValidationStatus.UndeclaredRuleOverlap);
+        internal static bool HasNoChanges(DryRunResult dryRun) => ApplyAllOperation.HasNoChanges(dryRun);
 
         /// <summary>
         /// Apply All の dry-run が計算し、確認ダイアログからは内容が見えない通知をログする。
@@ -99,8 +98,7 @@ namespace AddressTeller.Editor
         /// （<see cref="AddressTellerSettings.RemoveStaleManagedLabels"/> による除去）。Predict はこの設定以外で
         /// ラベルを減らさない（エントリごとの削除は Removed 側）。
         /// </summary>
-        internal static int CountEntriesLosingLabels(DryRunResult dryRun)
-            => dryRun.Diff.Changed.Count(c => c.Before.Labels.Except(c.After.Labels).Any());
+        internal static int CountEntriesLosingLabels(DryRunResult dryRun) => ApplyAllOperation.CountEntriesLosingLabels(dryRun);
 
         /// <summary>
         /// dry-run で差分・問題点を計算し、確認ダイアログを経て Apply を実行する。
@@ -147,15 +145,14 @@ namespace AddressTeller.Editor
                     AddressTellerIssueLogger.LogAll(duplicateNotices);
             }
 
-            // 母集合を1回確定し、dry-run と実 Apply で同じ対象パスを使う。
-            // 「詳細を見る」でウィンドウを開いている間にアセット構成が変化しても、
-            // この paths は更新されない（古いスナップショットに対して Apply される）。意図的な割り切り。
-            paths ??= AssetDatabase.GetAllAssetPaths();
+            // 母集合の確定と dry-run は Plan が行う。「詳細を見る」でウィンドウを開いている間に
+            // アセット構成が変化しても、Plan の paths は更新されない（古いスナップショットに対して Apply される）。
+            // 意図的な割り切り。ただしウィンドウのボタンは、押下時に Plan を作り直して指紋を照合する。
+            var plan = ApplyAllOperation.Plan(settings, paths, rules, validateFirst);
+            if (AbortIfSettingsUnavailable(plan, title)) return;
+            var dryRun = plan.DryRun;
 
-            // paths はプロジェクト全体なので、1件もマッチしないルールの通知（RuleMatchedNothing）も含めて計算する。
-            var dryRun = AddressTellerSnapshotService.BuildPredictedSnapshot(settings, paths, rules ?? RuleCollector.CollectEnabledRules(), isFullScan: true);
-
-            if (HasNoChanges(dryRun))
+            if (plan.HasNoChanges)
             {
                 // 差分は無くても通知（Warning 相当）が残っていれば、ここで報告だけはしておく。
                 if (dryRun.Issues.Count > 0)
@@ -169,41 +166,117 @@ namespace AddressTeller.Editor
             // （一致 0 件のルール・未宣言のルール重なり・宣言フォルダ内の未登録アセット）だけはここで報告しておく。
             ReportDryRunNotices(dryRun, allIssuesLogged: false);
 
-            var errorIssueCount = dryRun.Issues.Count(i => !i.IsOk);
-            var noticeIssueCount = dryRun.Issues.Count - errorIssueCount;
-
-            var message = $"Added: {dryRun.Diff.Added.Count} / Changed: {dryRun.Diff.Changed.Count}";
-            if (dryRun.Diff.Removed.Count > 0)
-                message += $" / ⚠ Removed: {dryRun.Diff.Removed.Count}";
+            var message = $"Added: {plan.AddedCount} / Changed: {plan.ChangedCount}";
+            if (plan.RemovedCount > 0)
+                message += $" / ⚠ Removed: {plan.RemovedCount}";
             // ラベルの除去は Changed に含まれるが、エントリごと消える Removed と同様に取り消しにくい操作なので別に示す。
-            var labelRemovalCount = CountEntriesLosingLabels(dryRun);
+            var labelRemovalCount = plan.EntriesLosingLabelsCount;
             if (labelRemovalCount > 0)
                 message += $" / ⚠ Entries losing labels: {labelRemovalCount}";
-            if (errorIssueCount > 0)
-                message += $" / Issues: {errorIssueCount}";
-            if (noticeIssueCount > 0)
-                message += $" / Notices: {noticeIssueCount}";
+            if (plan.IssueCount > 0)
+                message += $" / Issues: {plan.IssueCount}";
+            if (plan.NoticeCount > 0)
+                message += $" / Notices: {plan.NoticeCount}";
 
             var result = s_confirmApply(title, message, "Apply", "Cancel", "Details");
 
             switch (result)
             {
                 case 0: // 実行
-                    ExecuteApply(settings, paths, title, rules);
+                    ExecutePlan(settings, plan, title);
                     break;
                 case 1: // キャンセル
                     break;
                 case 2: // 詳細を見る
-                    s_showPreviewWindow(dryRun, title, () => ExecuteApply(settings, paths, title, rules), settings);
+                    s_showPreviewWindow(dryRun, title, () => ApplyFromResultWindow(settings, plan, title), settings);
                     break;
             }
         }
 
-        // 詳細ウィンドウ経由で呼ばれる場合、ここで Validate の再実行は行わない。
-        // dry-run 時に validateFirst で検証済みの状態を前提とするが、ウィンドウを開いている間に
-        // ルールやアセットが変化していた場合、「問題があれば中止」の契約は保証されない。意図的な割り切り。
-        // internal（private ではない）: Run() からの通常経路に加え、テストから直接呼び出して
-        // rules=null（リフレクション収集）経路がダミーパスに対して例外なく完了することを確認できるようにする。
+        /// <summary>
+        /// 結果ウィンドウの「Apply with this content」から呼ばれる。ボタン押下時に、ウィンドウを開いた時の Plan と
+        /// 同じ引数（パス・ルール）で Plan を作り直し、指紋が一致したときだけ実行する。一致しなければ何も書かず、
+        /// 作り直した Plan で結果ウィンドウを開き直す（開き直したウィンドウのボタンも同じ照合を通る）。
+        /// 作り直した Plan に変更が無いときは、開き直さずに「変更なし」を通知する。
+        /// 設定ゲートは照合より前に置く（Run() のゲートを通らない経路で、壊れた設定のまま Plan を作らないため）。
+        /// Apply with Validate の検証はここでは再実行しない。dry-run 時に validateFirst で検証済みの状態を前提とするが、
+        /// ウィンドウを開いている間にルールやアセットが変化していた場合の「問題があれば中止」の契約は、
+        /// 指紋が一致した（差分が変わっていない）範囲でしか保証されない。意図的な割り切り。
+        /// </summary>
+        private static void ApplyFromResultWindow(AddressableAssetSettings settings, ApplyAllPlan shown, string title)
+        {
+            if (!EnsureSettingsLoadedOrNotify(title)) return;
+
+            var current = ApplyAllOperation.Plan(settings, shown.Paths, shown.Rules, shown.ValidateFirst);
+            if (AbortIfSettingsUnavailable(current, title)) return;
+
+            if (current.Fingerprint != shown.Fingerprint)
+            {
+                // 状態が変わった結果、いまは適用する変更が無いときは、空のプレビューを開き直さない。
+                if (current.HasNoChanges)
+                {
+                    Debug.LogWarning("[AddressTeller] Apply was not run: the project's assets, Addressables entries, rules or settings changed after the preview was opened, and there is nothing left to apply. Nothing was written.");
+                    Debug.Log("[AddressTeller] No changes detected.");
+                    s_notifyApplyAborted(
+                        title,
+                        "Apply was not run because the project's assets, Addressables entries, rules or settings changed after this preview was opened, and there is nothing left to apply.\n\n" +
+                        "Nothing was written.");
+                    return;
+                }
+
+                Debug.LogWarning("[AddressTeller] Apply was not run: the project's assets, Addressables entries, rules or settings changed after the preview was opened. Nothing was written. The preview was reopened with the current content; review it before applying.");
+                s_notifyApplyAborted(
+                    title,
+                    "Apply was not run because the project's assets, Addressables entries, rules or settings changed after this preview was opened.\n\n" +
+                    "Nothing was written.\n\n" +
+                    "The preview was reopened with the current content. Review it, then press \"Apply with this content\" if it looks right.");
+                s_showPreviewWindow(current.DryRun, title, () => ApplyFromResultWindow(settings, current, title), settings);
+                return;
+            }
+
+            // 実行するのは、照合を通した作り直し後の Plan。
+            ExecutePlan(settings, current, title);
+        }
+
+        /// <summary>
+        /// Plan が設定ファイルを読み込めずに作れなかったとき、ログ（EnsureLoaded）と中止通知を出して true を返す。
+        /// 呼び出し側が先にゲートを通している経路では、通常は到達しない（ゲート後に壊れた場合の安全網）。
+        /// </summary>
+        private static bool AbortIfSettingsUnavailable(ApplyAllPlan plan, string title)
+        {
+            if (!plan.SettingsLoadFailed) return false;
+
+            EnsureSettingsLoadedOrNotify(title);
+            return true;
+        }
+
+        /// <summary>設定ファイルを読み込めなければ、ログ（EnsureLoaded）と中止通知を出して false を返す。</summary>
+        private static bool EnsureSettingsLoadedOrNotify(string title)
+        {
+            if (AddressTellerSettings.EnsureLoaded().Success) return true;
+
+            NotifySettingsLoadFailed(title);
+            return false;
+        }
+
+        private static void NotifySettingsLoadFailed(string title)
+        {
+            // EnsureLoaded 自体が Console に Error を出しているが、結果ウィンドウのボタンから直接来る経路
+            // （ボタンはクリック直後にウィンドウを閉じてからコールバックを呼ぶ）では Console の Error だけでは
+            // 「ウィンドウが閉じた＝適用された」と見分けが付かないため、s_notifyApplyAborted でも明示する。
+            s_notifyApplyAborted(
+                title,
+                "Apply was aborted because AddressTeller's settings file could not be loaded.\n\n" +
+                "See the previous error in the Console for details.\n\n" +
+                "Fix or delete the settings file, then try again.");
+        }
+
+        /// <summary>
+        /// 確認ダイアログを経ずに Apply を実行する。paths が null ならプロジェクト全体
+        /// （<c>AssetDatabase.GetAllAssetPaths()</c>）が対象。rules は既定のリフレクション収集を使う。
+        /// internal（private ではない）: テストから直接呼び出して、rules=null（リフレクション収集）経路が
+        /// ダミーパスに対して例外なく完了することを確認できるようにする。
+        /// </summary>
         internal static void ExecuteApply(AddressableAssetSettings settings, IReadOnlyList<string> paths) =>
             ExecuteApply(settings, paths, DefaultApplyAllTitle, null);
 
@@ -217,60 +290,48 @@ namespace AddressTeller.Editor
             ExecuteApply(settings, paths, DefaultApplyAllTitle, rules);
 
         /// <summary>
-        /// <see cref="ExecuteApply(AddressableAssetSettings, IReadOnlyList{string})"/> に Run() の title を
-        /// 引き継ぐオーバーロード。Apply All / Apply with Validate のどちらから中止されたかがダイアログタイトルに
-        /// 反映されるよう、Run() の switch から呼ぶ（rules は既定のリフレクション収集を使う）。
-        /// </summary>
-        internal static void ExecuteApply(AddressableAssetSettings settings, IReadOnlyList<string> paths, string title) =>
-            ExecuteApply(settings, paths, title, null);
-
-        /// <summary>
-        /// ExecuteApply の実処理。title は中止ダイアログ（<see cref="s_notifyApplyAborted"/>）に渡すタイトル、
+        /// ExecuteApply の実処理。paths が null ならプロジェクト全体（<c>AssetDatabase.GetAllAssetPaths()</c>）が対象。
+        /// title は中止ダイアログ（<see cref="s_notifyApplyAborted"/>）に渡すタイトル、
         /// rules が null の場合はリフレクションによるルール収集（本来の Run() 経由の挙動）を使う。
-        /// 先頭で設定ファイルの読み込みをゲートする——Run() 側のゲートを通らず結果ウィンドウの
-        /// 「Apply with this content」ボタンから直接ここへ来る経路（<see cref="Run"/> のダイアログ
-        /// 「詳細を見る」から遅延実行されるコールバック。ボタン自体はクリック直後にウィンドウを閉じてから
-        /// コールバックを呼ぶため、Console の Error だけでは「ウィンドウが閉じた＝適用された」と
-        /// 見分けが付かない）もあるため、Run() のゲートだけでは覆いきれない。
+        /// Plan を作る前に設定ファイルの読み込みをゲートする（壊れた設定のまま Plan を作らないため）。
         /// </summary>
         internal static void ExecuteApply(AddressableAssetSettings settings, IReadOnlyList<string> paths, string title, IReadOnlyList<AddressRuleBase> rules)
         {
-            var settingsGate = AddressTellerSettings.EnsureLoaded();
-            if (!settingsGate.Success)
-            {
-                // EnsureLoaded 自体が Console に Error を出しているが、上のコメントの通り Console だけでは
-                // 中止したことに気付けない経路があるため、自動スナップショット失敗時と同様に
-                // s_notifyApplyAborted でも明示する。
-                s_notifyApplyAborted(
-                    title,
-                    "Apply was aborted because AddressTeller's settings file could not be loaded.\n\n" +
-                    "See the previous error in the Console for details.\n\n" +
-                    "Fix or delete the settings file, then try again.");
-                return;
-            }
+            if (!EnsureSettingsLoadedOrNotify(title)) return;
 
-            // 同一 guid が2つ以上のグループにまたがって存在する状態のまま自動スナップショットを保存すると、
-            // 重複 guid 入りの読み込み不能なファイル（AddressTellerSnapshotService.LoadFromFile が拒否する）を
-            // 作ってしまう。ApplyAll 自体もこの状態を検出して何も書かないが、それより前の自動スナップショット
-            // 保存を止めるため、ここでも検出する。
-            if (DuplicateAssetEntryDetector.LogAndReturnTrueIfDuplicates(settings, "Apply"))
-            {
-                s_notifyApplyAborted(
-                    title,
-                    "Apply was aborted because the same asset has an entry in two or more Addressables groups at once.\n\n" +
-                    "See the previous error(s) in the Console for details.\n\n" +
-                    "Fix the duplicate entries, then try again.");
-                return;
-            }
+            var plan = ApplyAllOperation.Plan(settings, paths, rules, validateFirst: false);
+            if (AbortIfSettingsUnavailable(plan, title)) return;
 
-            if (AddressTellerSettings.AutoSnapshotBeforeApplyAll)
+            ExecutePlan(settings, plan, title);
+        }
+
+        /// <summary>
+        /// Plan を <see cref="ApplyAllOperation.Execute"/> で実行し、結果に応じてログ・ダイアログを出す。
+        /// 進捗バー（キャンセル可能）はここで注入する。CLI（ApplyAllCLI/ApplyWithValidateCLI）は
+        /// コンソール表示のみで進捗バーは不要なため対象外（クラス冒頭のコメントの通り）。
+        /// </summary>
+        private static void ExecutePlan(AddressableAssetSettings settings, ApplyAllPlan plan, string title)
+        {
+            ApplyAllResult result;
+            using (var progress = new EditorProgressReporter("AddressTeller - Apply All"))
+                result = ApplyAllOperation.Execute(settings, plan, progress);
+
+            switch (result.Outcome)
             {
-                var snapshotPath = AddressTellerAutoSnapshotService.CaptureAndSave(settings);
-                if (snapshotPath == null)
-                {
-                    // CleanupStaleEntries が有効な場合、Apply は managed グループのエントリを削除しうる。
-                    // その後ろ盾となる Undo Last Apply 用スナップショットが保存できていない状態のまま
-                    // 破壊的操作を進めないよう、ClearAll のスナップショット保存失敗時中止と対称に Apply 自体を中止する。
+                case ApplyAllOutcome.SettingsLoadFailed:
+                    NotifySettingsLoadFailed(title);
+                    return;
+
+                case ApplyAllOutcome.DuplicateAssetEntry:
+                    // 重複の各件と中止のログは DuplicateAssetEntryDetector が出している。
+                    s_notifyApplyAborted(
+                        title,
+                        "Apply was aborted because the same asset has an entry in two or more Addressables groups at once.\n\n" +
+                        "See the previous error(s) in the Console for details.\n\n" +
+                        "Fix the duplicate entries, then try again.");
+                    return;
+
+                case ApplyAllOutcome.AutoSnapshotFailed:
                     // CaptureAndSave は失敗理由を既にログ出力済みのため、ここでは中止した事実のみを追加でログする。
                     Debug.LogError("[AddressTeller] ApplyAll aborted: failed to save the auto snapshot before Apply. See the previous error for details.");
                     // ClearAll のスナップショット保存失敗時中止（ダイアログあり）と対称にする。
@@ -281,22 +342,11 @@ namespace AddressTeller.Editor
                         "Fix the SnapshotFolder setting in Project Settings, or temporarily disable " +
                         "\"Auto-snapshot before Apply\" and try again.");
                     return;
-                }
             }
 
-            IReadOnlyList<ValidationResult> issues;
-            bool wasCancelled;
-            // GUI 経由（Menu）のみ EditorProgressReporter でプログレスバーを表示する。
-            // CLI（ApplyAllCLI/ApplyWithValidateCLI）はコンソール表示のみで進捗バーは不要なため対象外
-            // （このクラス自体が CLI 非対応であることはクラス冒頭のコメントの通り）。
-            using (var progress = new EditorProgressReporter("AddressTeller - Apply All"))
-            {
-                // 確認ダイアログで削除件数を見せた上での実行なので、stale 削除の件数上限は適用しない。
-                issues = AddressTellerService.ApplyAllConfirmed(paths, settings, progress, rules);
-                wasCancelled = progress.WasCancelled;
-            }
+            var issues = result.Issues;
 
-            if (wasCancelled)
+            if (result.WasCancelled)
             {
                 // ApplyAll はキャンセル時点までの処理済みアセットへの書き込みを既に完了している（部分適用）。
                 // 巻き戻しは行わないため、その旨を明示してユーザーに伝える。
@@ -308,7 +358,7 @@ namespace AddressTeller.Editor
 
             if (issues.Count == 0)
             {
-                if (!wasCancelled)
+                if (!result.WasCancelled)
                     Debug.Log("[AddressTeller] ApplyAll completed.");
                 return;
             }
