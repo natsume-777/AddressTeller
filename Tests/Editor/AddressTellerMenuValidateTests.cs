@@ -153,6 +153,8 @@ namespace AddressTeller.Editor.Tests
             // AutoCreateMissingGroups を ON にすると、存在しないグループへの割り当ては
             // GroupWillBeCreated（IsOk=true、エラーではない通知）のみになる。
             AddressTellerSettings.AutoCreateMissingGroups = true;
+            // 作成のコピー元になる書き込み可能なグループが要る（無いと GroupCreationFailed になる。下の専用テストで固定）。
+            _settings.CreateGroup("SourceGroup", false, false, false, null);
             var rules = new AddressRuleBase[] { new AutoCreateGroupRule() };
 
             var wasShown = false;

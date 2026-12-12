@@ -57,7 +57,16 @@ namespace AddressTeller.Editor
             window.Focus();
         }
 
-        private void OnEnable() => Refresh();
+        private void OnEnable()
+        {
+            // ファサードがスナップショットを保存・削除したら一覧を作り直す（開いている間だけ購読する）。
+            SnapshotFilesChanged.Raised += OnSnapshotFilesChanged;
+            Refresh();
+        }
+
+        private void OnDisable() => SnapshotFilesChanged.Raised -= OnSnapshotFilesChanged;
+
+        private void OnSnapshotFilesChanged() => Refresh();
 
         public void CreateGUI()
         {

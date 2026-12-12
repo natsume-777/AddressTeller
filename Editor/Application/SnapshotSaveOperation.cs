@@ -57,7 +57,8 @@ namespace AddressTeller.Editor
         /// （再検査するのは設定ゲートと重複 GUID だけ）。
         /// 前の呼び出しで得た Plan を実行するときは、呼び出し側が Plan を作り直して Fingerprint を照合し、作り直した Plan を渡す。
         /// </summary>
-        public static SnapshotSaveResult Execute(AddressableAssetSettings settings, SnapshotSavePlan plan)
+        /// <param name="refreshAssetDatabase">false なら、保存先が Assets 配下でも AssetDatabase.Refresh を呼ばない（ファサードは実行中に取り込みを走らせず、結果の Caution で RefreshAssetDatabase を案内する）。メニューは既定の true。</param>
+        public static SnapshotSaveResult Execute(AddressableAssetSettings settings, SnapshotSavePlan plan, bool refreshAssetDatabase = true)
         {
             if (settings == null) throw new ArgumentNullException(nameof(settings));
             if (plan == null) throw new ArgumentNullException(nameof(plan));
@@ -74,7 +75,7 @@ namespace AddressTeller.Editor
             if (plan.Snapshot == null)
                 return SnapshotSaveResult.Stopped(SnapshotSaveOutcome.PlanBlocked);
 
-            if (!TryWriteSnapshotFile(plan.Snapshot, out var path, out var error, out var exception))
+            if (!TryWriteSnapshotFile(plan.Snapshot, out var path, out var error, out var exception, refreshAssetDatabase))
                 return SnapshotSaveResult.WriteFailed(error, exception);
 
             return new SnapshotSaveResult(SnapshotSaveOutcome.Saved, path, plan.Snapshot.Entries.Count, null, null, Array.Empty<ValidationResult>());
@@ -86,7 +87,7 @@ namespace AddressTeller.Editor
         /// false と <paramref name="error"/>（対象フォルダを含む簡潔な理由）・<paramref name="exception"/>
         /// （呼び出し側がログにスタックトレース込みで出すための元例外）に理由を返す。
         /// </summary>
-        internal static bool TryWriteSnapshotFile(AddressTellerSnapshot snapshot, out string path, out string error, out Exception exception)
+        internal static bool TryWriteSnapshotFile(AddressTellerSnapshot snapshot, out string path, out string error, out Exception exception, bool refreshAssetDatabase = true)
         {
             // GetSnapshotFolderAbsolutePath() 自体が Path.GetFullPath/Path.Combine を経由するため、
             // SnapshotFolder が不正な文字列の場合は catch 節内で再呼び出ししても同じ例外を投げうる
@@ -101,7 +102,7 @@ namespace AddressTeller.Editor
                 File.WriteAllText(path, snapshot.ToJson());
                 // 兄弟実装(AddressTellerAutoSnapshotService.CaptureAndSave等)と対称に、try 内で行う
                 // （AssetDatabase.Refresh 自体が投げうる例外も同じ catch でエラーとして扱うため）。
-                SnapshotFileHelper.RefreshIfInsideAssets(path);
+                if (refreshAssetDatabase) SnapshotFileHelper.RefreshIfInsideAssets(path);
                 error = null;
                 exception = null;
                 return true;

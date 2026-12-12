@@ -7,7 +7,8 @@ namespace AddressTeller.Editor
     /// <summary>
     /// 最後に実行した操作の結果を残すファイル（<c>Library/AddressTeller/LastOperationResult.json</c>）。
     /// 返り値を受け取り損ねた呼び出し側（実行手段のタイムアウトなど）が回収するための口で、ファイルの内容は
-    /// <see cref="AddressTellerOperationResult.ToJson"/> そのもの。ここは読む側だけを持つ。
+    /// <see cref="AddressTellerOperationResult.ToJson"/> そのもの。書くのは 2 段階操作の実行呼び出し（planId あり）だけで、
+    /// 書き込み着手時の Running（Outcome と FinishedAtUtc が空）と、終了時の最終結果で上書きする。
     /// </summary>
     internal static class LastOperationResultFile
     {
@@ -25,6 +26,38 @@ namespace AddressTeller.Editor
                 if (!string.IsNullOrEmpty(s_pathOverride)) return s_pathOverride;
                 var projectRoot = Path.GetDirectoryName(Application.dataPath);
                 return Path.GetFullPath(Path.Combine(projectRoot, RelativePath));
+            }
+        }
+
+        /// <summary>
+        /// 結果をファイルへ書く（既存の内容は上書き）。書き込みの失敗は操作の結果に影響させない: 例外にせず、Warning を出すだけにする。
+        /// 書き込み中のクラッシュで壊れたファイルが残らないよう、一時ファイルへ書いてから置き換える。
+        /// </summary>
+        internal static void TryWrite(AddressTellerOperationResult result)
+        {
+            var temp = string.Empty;
+            try
+            {
+                var path = AbsolutePath;
+                var directory = Path.GetDirectoryName(path);
+                if (!string.IsNullOrEmpty(directory)) Directory.CreateDirectory(directory);
+
+                temp = path + ".tmp";
+                File.WriteAllText(temp, result.ToJson());
+                if (File.Exists(path)) File.Replace(temp, path, null);
+                else File.Move(temp, path);
+            }
+            catch (Exception e)
+            {
+                Debug.LogWarning($"[AddressTeller] The last-result file could not be written ({e.GetType().Name}: {e.Message}). The result of the operation is not affected.");
+                try
+                {
+                    if (!string.IsNullOrEmpty(temp) && File.Exists(temp)) File.Delete(temp);
+                }
+                catch (Exception)
+                {
+                    // 一時ファイルの掃除に失敗しても、できることはない（次の書き込みで上書きされる）。
+                }
             }
         }
 

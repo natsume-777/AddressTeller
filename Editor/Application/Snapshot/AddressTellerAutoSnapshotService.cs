@@ -29,8 +29,10 @@ namespace AddressTeller.Editor
         /// 保存後、<see cref="AddressTellerSettings.AutoSnapshotRetention"/> を超える古いファイルを削除する。
         /// 例外発生時はログを出力して null を返す。
         /// </summary>
+        /// <param name="comment">スナップショットの Comment に入れる由来の識別。メニュー経路は空（既定）で、ファサード経路だけが入れる。</param>
+        /// <param name="refreshAssetDatabase">false なら、保存先が Assets 配下でも AssetDatabase.Refresh を呼ばない。メニュー経路は既定の true。</param>
         /// <returns>保存先の絶対パス。失敗時は null。</returns>
-        public static string CaptureAndSave(AddressableAssetSettings settings)
+        public static string CaptureAndSave(AddressableAssetSettings settings, string comment = null, bool refreshAssetDatabase = true)
         {
             if (settings == null)
             {
@@ -41,11 +43,11 @@ namespace AddressTeller.Editor
             try
             {
                 var folder = GetAutoSnapshotFolder();
-                var snapshot = AddressTellerSnapshotService.Capture(settings);
+                var snapshot = AddressTellerSnapshotService.Capture(settings, comment);
                 var path = SnapshotFileHelper.ResolveUniquePath(folder, DateTime.Now);
 
                 File.WriteAllText(path, snapshot.ToJson());
-                SnapshotFileHelper.RefreshIfInsideAssets(path);
+                if (refreshAssetDatabase) SnapshotFileHelper.RefreshIfInsideAssets(path);
 
                 Rotate(AddressTellerSettings.AutoSnapshotRetention);
 

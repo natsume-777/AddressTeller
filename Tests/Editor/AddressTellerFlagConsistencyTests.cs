@@ -174,6 +174,8 @@ namespace AddressTeller.Editor.Tests
             var predictSettings = AddressTellerTestSettingsFactory.CreateInMemory(FakeConfigFolder, "AddressTellerFlagConsistencyPredictSettings");
             try
             {
+                // 作成のコピー元になる書き込み可能なグループが要る（無いと dry-run も GroupCreationFailed と予告する）。MissingGroup は作らない。
+                predictSettings.CreateGroup("SourceGroup", false, false, false, null);
                 var predicted = AddressTellerSnapshotService.BuildPredictedSnapshot(predictSettings, new[] { StubAssetPath }, rules);
                 CollectionAssert.AreEqual(new[] { "MissingGroup" }, predicted.GroupsToCreate);
                 Assert.IsFalse(predicted.Issues.Any(i => i.Context?.Guid == GuidOf(StubAssetPath)),

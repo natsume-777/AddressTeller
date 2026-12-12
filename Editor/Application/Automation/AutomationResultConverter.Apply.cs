@@ -110,6 +110,36 @@ namespace AddressTeller.Editor
         private static bool IsEmpty(AddressTellerChangeSet set)
             => set == null || (set.AddedCount == 0 && set.RemovedCount == 0 && set.ChangedCount == 0);
 
+        /// <summary>
+        /// 2 段階操作の実行中に例外が出て終わった結果（<see cref="AddressTellerOutcomes.Failed"/>）。書き込みに着手していて、
+        /// 実測の差分（<paramref name="appliedDiff"/>）が空でなければ <see cref="AddressTellerOperationResult.PartiallyApplied"/>。
+        /// 計画した差分は載せない（どの操作でも、例外の後に残る事実は実測だけ）。
+        /// </summary>
+        /// <param name="planId">呼び出し側が渡し、照合を通った planId（Plan の PlanId と同じ）。</param>
+        internal static AddressTellerOperationResult FromExecutionException(
+            string operation,
+            string planId,
+            bool writeStarted,
+            string preExecutionSnapshotPath,
+            SnapshotDiff appliedDiff,
+            Exception exception,
+            int detailLimit)
+        {
+            if (exception == null) throw new ArgumentNullException(nameof(exception));
+            var result = Begin(operation);
+            result.PlanId = planId ?? string.Empty;
+            result.RequestedPlanId = planId ?? string.Empty;
+            result.WriteStarted = writeStarted;
+            result.PreExecutionSnapshotPath = preExecutionSnapshotPath ?? string.Empty;
+            result.AppliedChanges = ToChangeSet(appliedDiff, NormalizeLimit(detailLimit), result);
+            result.PartiallyApplied = writeStarted && !IsEmpty(result.AppliedChanges);
+
+            var message = $"{exception.GetType().Name}: {exception.Message}";
+            if (result.PartiallyApplied)
+                message += ". The operation stopped after it started writing; only part of it was applied (AppliedChanges lists what was). Tell a human, and check the state with Validate.";
+            return Fail(result, message);
+        }
+
         /// <summary>実行後の結果に、書き込みに着手したことと、計画した差分・実測の差分・その一致を入れる。</summary>
         private static void SetExecuted(AddressTellerOperationResult result, SnapshotDiff planned, SnapshotDiff applied, int limit)
         {

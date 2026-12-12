@@ -108,6 +108,30 @@ namespace AddressTeller.Editor
                 Param("snapshotPath", "string", "", "Absolute path of the snapshot, as returned by ListSnapshots."),
                 DetailLimitParam()),
 
+            Op("SaveSnapshot", CategoryAppendOnly, ReturnsResult,
+                "Saves the current Addressables state as a new snapshot file (Kind Manual) under the snapshot folder and returns it in Snapshots. "
+                + "It only adds a file and takes no planId: Addressables is not changed. Take one before work that cannot be undone, "
+                + "and before UndoLastApply or an Exact restore. It does not write the last-result file.",
+                DetailLimitParam()),
+
+            Op("ApplyAll", CategoryTwoStep, ReturnsResult,
+                "Applies all enabled rules to the whole project. Without planId it previews (nothing is written) and returns a PlanId with PlannedChanges and, in Details, "
+                + "StaleRemovalCount, MaxStaleRemovalsPerRun, ExceedsConfiguredLimit and UndoAvailable. With that PlanId it computes the plan again and applies it only if it is the same, "
+                + "then reports AppliedChanges and PlannedMatchesActual. When AutoSnapshotBeforeApplyAll is on it first saves an automatic snapshot (SnapshotFolder/Auto, Comment "
+                + "\"AddressTellerAutomation.ApplyAll\", returned as PreExecutionSnapshotPath) that UndoLastApply can return to. Entries it would remove are in the preview: confirm them with a human first.",
+                Param("planId", "string", "null", "The PlanId of a preview of this operation with the same validateFirst. null or empty previews."),
+                Param("validateFirst", "bool", "true",
+                    "When true, a blocking validation problem (the ones the Apply with Validate menu item stops for) makes the preview and the execution Refused with ValidationFailed. "
+                    + "Pass false only when a human decided to apply despite such problems. It is part of the plan: a PlanId from a preview with another value is a PlanMismatch."),
+                DetailLimitParam()),
+
+            Op("UndoLastApply", CategoryTwoStep, ReturnsResult,
+                "Returns Addressables to the latest automatic snapshot (SnapshotFolder/Auto, taken before the last apply). Without planId it previews (the target snapshot is in Snapshots) "
+                + "and returns a PlanId; with that PlanId it computes the plan again and applies it only if it is the same. Entries added since are removed only from groups AddressTeller owns, "
+                + "and labels added since may be removed. No snapshot is taken before it, so call SaveSnapshot first to keep the current state.",
+                Param("planId", "string", "null", "The PlanId of a preview of this operation. null or empty previews."),
+                DetailLimitParam()),
+
             Op("GetLastResultJson", CategoryRead, ReturnsString,
                 "Returns the contents of the last-result file as is, so a result whose return value was lost can be recovered. "
                 + "An empty string means no result has been recorded. A file that cannot be read is reported as a Failed result in the text. "

@@ -105,6 +105,12 @@ namespace AddressTeller.Editor
 
             if (s_isApplying) return;
             if (SuppressForTests) return;
+            // ファサードの書き込み操作の実行中（ApplyAll / UndoLastApply の書き込み）は増分 Apply を走らせない。操作が自分で
+            // 全体を評価して書いており、その最中の import 通知で二重に書くのを避ける。RefreshAssetDatabase の取り込みは
+            // 対象外（Auto-apply on import が動く前提の操作）。ファサードの書き込み操作は AssetDatabase.Refresh を呼ばないので、
+            // 実行中に通常届くのは ConfigFolder 内の変更だけで、これは ShouldSkip で元々除外される。利用者のルールのコードが
+            // 実行中に AssetDatabase を操作した場合の変更は、この通知では処理せず、次の Apply / Check に持ち越す。
+            if (AutomationGuard.IsWriting) return;
             // Postprocessor は1 import ごとに毎回呼ばれるため、設定ファイルが壊れたままだと Always ポリシー
             // ではログが連発する。ファイルが直っていない限り最初の1回だけログする。
             if (!AddressTellerSettings.EnsureLoaded(SettingsGateLogPolicy.OncePerDistinctFailure)) return;

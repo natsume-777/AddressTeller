@@ -33,6 +33,15 @@ namespace AddressTeller.Editor
         public bool AutoCreateMissingGroups { get; }
 
         /// <summary>
+        /// false の場合、<see cref="AutoCreateMissingGroups"/> が true でも未存在グループは作れない（コピー元になる書き込み可能な
+        /// グループが 1 つも無い。Apply の <see cref="AddressTellerGroupFactory.EnsureGroup"/> は <see cref="DefaultGroupResolver.Resolve"/> が
+        /// null だと失敗する）。dry-run（Validate / Predict / Explain）はこれを見て、作成を予告せず
+        /// <see cref="ValidationStatus.GroupCreationFailed"/> を返し、Apply の結果と食い違わないようにする。
+        /// <see cref="AutoCreateMissingGroups"/> が false のときは意味を持たない（常に true）。
+        /// </summary>
+        public bool CanCreateGroups { get; }
+
+        /// <summary>
         /// true の場合、GroupDefault() を使うルールが存在するが AddressableAssetSettings.DefaultGroup が
         /// 取得できなかった。該当エントリのグループ名はセンチネルのまま残っており、
         /// AddressTellerApplier.Validate が <see cref="ValidationStatus.DefaultGroupUnavailable"/> を返す。
@@ -72,8 +81,9 @@ namespace AddressTeller.Editor
         /// </summary>
         public bool SuspendsStaleCleanup => ConfigureFailures.Count > 0 || HasMissingDeclaredFolder;
 
-        public EvaluationSetup(IReadOnlyList<AddressRuleEntry> entries, string configFolder, HashSet<string> ownedGroups, HashSet<string> existingGroupNames, bool autoCreateMissingGroups, bool defaultGroupUnavailable = false, IReadOnlyList<ValidationResult> configureFailures = null, IReadOnlyList<ValidationResult> declaredFolderIssues = null, IReadOnlyCollection<int> entriesWithMissingFolder = null)
+        public EvaluationSetup(IReadOnlyList<AddressRuleEntry> entries, string configFolder, HashSet<string> ownedGroups, HashSet<string> existingGroupNames, bool autoCreateMissingGroups, bool defaultGroupUnavailable = false, IReadOnlyList<ValidationResult> configureFailures = null, IReadOnlyList<ValidationResult> declaredFolderIssues = null, IReadOnlyCollection<int> entriesWithMissingFolder = null, bool canCreateGroups = true)
         {
+            CanCreateGroups = canCreateGroups;
             EntriesWithMissingFolder = entriesWithMissingFolder ?? Array.Empty<int>();
             Entries = entries;
             ConfigFolder = configFolder;
@@ -225,7 +235,12 @@ namespace AddressTeller.Editor
                 .Select(e => e.GroupName));
             // settings.groups の null 要素を除外する（Capture の if (group == null) continue; と対称にする）。
             var existingGroupNames = new HashSet<string>(settings.groups.Where(g => g != null).Select(g => g.Name));
-            return new EvaluationSetup(entries, configFolder, ownedGroups, existingGroupNames, AddressTellerSettings.AutoCreateMissingGroups, defaultGroupUnavailable, configureFailures, declaredFolderIssues, entriesWithMissingFolder);
+
+            // AutoCreateMissingGroups が ON のときだけ、作成のコピー元（EnsureGroup と同じ DefaultGroupResolver）が引けるかを 1 回確かめる。
+            // 引けないまま dry-run が GroupWillBeCreated と予告すると、実行は GroupCreationFailed になり、Plan と実行結果が食い違う。
+            var autoCreate = AddressTellerSettings.AutoCreateMissingGroups;
+            var canCreateGroups = !autoCreate || DefaultGroupResolver.Resolve(settings) != null;
+            return new EvaluationSetup(entries, configFolder, ownedGroups, existingGroupNames, autoCreate, defaultGroupUnavailable, configureFailures, declaredFolderIssues, entriesWithMissingFolder, canCreateGroups);
         }
 
         /// <summary>
@@ -354,7 +369,7 @@ namespace AddressTeller.Editor
                 AddRuleErrors(ctx, resolution, issues);
                 overlapCollector.Add(ctx.Path, resolution);
 
-                var prediction = AddressTellerApplier.Predict(ctx, resolution, settings, setup.ExistingGroupNames, setup.OwnedGroups, setup.AutoCreateMissingGroups, suspendStaleCleanup);
+                var prediction = AddressTellerApplier.Predict(ctx, resolution, settings, setup.ExistingGroupNames, setup.OwnedGroups, setup.AutoCreateMissingGroups, suspendStaleCleanup, setup.CanCreateGroups);
 
                 switch (prediction.Action)
                 {

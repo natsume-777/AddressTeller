@@ -126,7 +126,7 @@ namespace AddressTeller.Editor
                 }
 
                 var explanation = RuleEvaluator.Explain(ctx, setup.Entries);
-                var validation = AddressTellerApplier.Validate(ctx, explanation.Resolution, setup.ExistingGroupNames, setup.AutoCreateMissingGroups, out var winner);
+                var validation = AddressTellerApplier.Validate(ctx, explanation.Resolution, setup.ExistingGroupNames, setup.AutoCreateMissingGroups, out var winner, setup.CanCreateGroups);
 
                 results.Add(new AssetExplanation(path, isExcluded: false, explanation, validation, winner));
             }

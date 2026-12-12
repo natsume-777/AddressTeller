@@ -104,7 +104,11 @@ namespace AddressTeller.Editor
         /// （再検査するのは設定ゲートと重複 GUID だけ）。
         /// 前の呼び出しで得た Plan を実行するときは、呼び出し側が Plan を作り直して Fingerprint を照合し、作り直した Plan を渡す。
         /// </summary>
-        public static UndoLastApplyResult Execute(AddressableAssetSettings settings, UndoLastApplyPlan plan)
+        /// <param name="beforeWrite">
+        /// 設定ゲート・Plan の状態・重複 GUID の再検査を通り、最初の Addressables への書き込みに進む直前に 1 回呼ぶ。途中で止めた場合は呼ばない。
+        /// ファサードが、書き込みに着手したことを結果ファイルへ残すために使う。メニューは渡さない。
+        /// </param>
+        public static UndoLastApplyResult Execute(AddressableAssetSettings settings, UndoLastApplyPlan plan, Action beforeWrite = null)
         {
             if (settings == null) throw new ArgumentNullException(nameof(settings));
             if (plan == null) throw new ArgumentNullException(nameof(plan));
@@ -122,6 +126,8 @@ namespace AddressTeller.Editor
 
             // スキップされるエントリを「復元した」件数に数えない（復元後は状態が変わるため事前に数える）。
             var restoredCount = plan.Snapshot.Entries.Count - AddressTellerSnapshotService.CountSkippedOnRestore(plan.Snapshot.Entries, settings);
+
+            beforeWrite?.Invoke();
 
             var issues = AddressTellerSnapshotService.RestoreExactWithRemoval(plan.Snapshot, settings, plan.Removable.Select(e => e.Guid));
             return new UndoLastApplyResult(

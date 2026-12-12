@@ -50,7 +50,13 @@ namespace AddressTeller.Editor
 
             var fingerprint = PlanFingerprint.Compute(
                 OperationKind,
-                new[] { new KeyValuePair<string, string>("validateFirst", validateFirst ? "true" : "false") },
+                new[]
+                {
+                    new KeyValuePair<string, string>("validateFirst", validateFirst ? "true" : "false"),
+                    // 実行前の自動スナップショットを取るか（Undo の戻す先ができるか）は、実行すると何が起きるかを左右する。
+                    // プレビュー後に切り替えたら PlanMismatch にする。
+                    new KeyValuePair<string, string>("autoSnapshot", AddressTellerSettings.AutoSnapshotBeforeApplyAll ? "true" : "false"),
+                },
                 dryRun.Diff,
                 dryRun.GroupsToCreate,
                 inputSnapshotHash: string.Empty); // Apply All は入力スナップショットを持たない
@@ -65,7 +71,20 @@ namespace AddressTeller.Editor
         /// 前の呼び出しで得た Plan を実行するときは、呼び出し側が Plan を作り直して Fingerprint を照合し、作り直した Plan を渡す。
         /// </summary>
         /// <param name="progress">進捗の通知先。null なら通知しない。キャンセル（Report が false）は結果に記録される。</param>
-        public static ApplyAllResult Execute(AddressableAssetSettings settings, ApplyAllPlan plan, IProgressReporter progress)
+        /// <param name="beforeWrite">
+        /// 自動スナップショットの保存が済み、最初の Addressables への書き込みに進む直前に 1 回呼ぶ（引数は保存したスナップショットの
+        /// パス。保存しなかったときは null）。途中で止めた場合（ゲート・重複・スナップショット失敗）は呼ばない。
+        /// ファサードが、書き込みに着手したことを結果ファイルへ残すために使う。メニューは渡さない。
+        /// </param>
+        /// <param name="snapshotComment">自動スナップショットの Comment に入れる由来の識別。メニューは渡さない（空）。</param>
+        /// <param name="refreshAssetDatabase">false なら、自動スナップショットの保存先が Assets 配下でも AssetDatabase.Refresh を呼ばない。メニューは既定の true。</param>
+        public static ApplyAllResult Execute(
+            AddressableAssetSettings settings,
+            ApplyAllPlan plan,
+            IProgressReporter progress,
+            Action<string> beforeWrite = null,
+            string snapshotComment = null,
+            bool refreshAssetDatabase = true)
         {
             if (plan == null) throw new ArgumentNullException(nameof(plan));
 
@@ -82,13 +101,15 @@ namespace AddressTeller.Editor
             string snapshotPath = null;
             if (AddressTellerSettings.AutoSnapshotBeforeApplyAll)
             {
-                snapshotPath = AddressTellerAutoSnapshotService.CaptureAndSave(settings);
+                snapshotPath = AddressTellerAutoSnapshotService.CaptureAndSave(settings, snapshotComment, refreshAssetDatabase);
                 // CleanupStaleEntries が有効な場合、Apply は managed グループのエントリを削除しうる。
                 // その後ろ盾となる Undo Last Apply 用スナップショットが保存できていない状態のまま
                 // 破壊的操作を進めない（失敗理由は CaptureAndSave がログ済み）。
                 if (snapshotPath == null)
                     return ApplyAllResult.Stopped(ApplyAllOutcome.AutoSnapshotFailed);
             }
+
+            beforeWrite?.Invoke(snapshotPath);
 
             var tracker = new CancellationTrackingReporter(progress);
             var issues = AddressTellerService.ApplyAllConfirmed(plan.Paths, settings, tracker, plan.Rules);
