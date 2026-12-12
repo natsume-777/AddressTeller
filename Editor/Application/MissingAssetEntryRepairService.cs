@@ -39,8 +39,9 @@ namespace AddressTeller.Editor
 
             // 設定が読み込めない間は何も評価しない。ログを出さないゲートを使う
             // （ログと通知は呼び出し側のゲートが行うので、二重にならない）。
-            if (!AddressTellerSettingsAsset.EnsureLoaded().Success)
-                return MissingAssetRepairPlan.ForSettingsLoadFailed(packageCheck);
+            var gate = AddressTellerSettingsAsset.EnsureLoaded();
+            if (!gate.Success)
+                return MissingAssetRepairPlan.ForSettingsLoadFailed(packageCheck, SettingsGateFailure.From(gate));
 
             // 同一 guid が複数グループにあると、どのエントリが対象か AddressTeller には決められない。
             // スナップショットも重複 guid を含むと読み込めなくなるため、Plan の段階で止める。

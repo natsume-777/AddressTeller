@@ -38,8 +38,9 @@ namespace AddressTeller.Editor
         {
             // 設定が読み込めない間は、直前まで残っていた古いメモリ上の値でルール収集・評価をしない。
             // ログを出さないゲートを使う（ログと通知は呼び出し側のゲートが行うので、二重にならない）。
-            if (!AddressTellerSettingsAsset.EnsureLoaded().Success)
-                return ApplyAllPlan.ForSettingsLoadFailed(paths, rules, validateFirst);
+            var gate = AddressTellerSettingsAsset.EnsureLoaded();
+            if (!gate.Success)
+                return ApplyAllPlan.ForSettingsLoadFailed(paths, rules, validateFirst, SettingsGateFailure.From(gate));
 
             // 母集合を1回確定し、dry-run と実 Apply で同じ対象パスを使う（Plan が保持して Execute へ渡す）。
             paths ??= AssetDatabase.GetAllAssetPaths();
@@ -136,14 +137,15 @@ namespace AddressTeller.Editor
     internal sealed class ApplyAllPlan
     {
         /// <summary>設定ファイルを読み込めず評価できなかった Plan。DryRun は空、指紋は空文字。</summary>
-        internal static ApplyAllPlan ForSettingsLoadFailed(IReadOnlyList<string> paths, IReadOnlyList<AddressRuleBase> rules, bool validateFirst)
+        internal static ApplyAllPlan ForSettingsLoadFailed(IReadOnlyList<string> paths, IReadOnlyList<AddressRuleBase> rules, bool validateFirst, SettingsGateFailure gateFailure = null)
             => new ApplyAllPlan(
                 new DryRunResult(new SnapshotDiff(), new List<ValidationResult>()),
-                paths, rules, validateFirst, string.Empty, settingsLoadFailed: true);
+                paths, rules, validateFirst, string.Empty, settingsLoadFailed: true, gateFailure: gateFailure);
 
-        internal ApplyAllPlan(DryRunResult dryRun, IReadOnlyList<string> paths, IReadOnlyList<AddressRuleBase> rules, bool validateFirst, string fingerprint, bool settingsLoadFailed = false)
+        internal ApplyAllPlan(DryRunResult dryRun, IReadOnlyList<string> paths, IReadOnlyList<AddressRuleBase> rules, bool validateFirst, string fingerprint, bool settingsLoadFailed = false, SettingsGateFailure gateFailure = null)
         {
             SettingsLoadFailed = settingsLoadFailed;
+            GateFailure = gateFailure;
             DryRun = dryRun;
             Paths = paths;
             Rules = rules;
@@ -153,6 +155,9 @@ namespace AddressTeller.Editor
 
         /// <summary>Plan の時点で設定ファイルを読み込めなかった（何も評価していない）。</summary>
         public bool SettingsLoadFailed { get; }
+
+        /// <summary>設定ゲートの失敗の内訳（設定ファイルか台帳か）。<see cref="SettingsLoadFailed"/> でなければ null。</summary>
+        public SettingsGateFailure GateFailure { get; }
 
         public DryRunResult DryRun { get; }
 

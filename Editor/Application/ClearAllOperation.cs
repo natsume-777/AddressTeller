@@ -30,8 +30,9 @@ namespace AddressTeller.Editor
         {
             if (settings == null) throw new ArgumentNullException(nameof(settings));
 
-            if (!AddressTellerSettingsAsset.EnsureLoaded().Success)
-                return ClearAllPlan.Stopped(scope, ClearAllPlanState.SettingsLoadFailed);
+            var gate = AddressTellerSettingsAsset.EnsureLoaded();
+            if (!gate.Success)
+                return ClearAllPlan.Stopped(scope, ClearAllPlanState.SettingsLoadFailed, gateFailure: SettingsGateFailure.From(gate));
 
             // 同一 guid が2つ以上のグループにまたがって存在する状態では、どちらのエントリを消すのが正しいかを
             // AddressTeller は判断できない。スナップショット保存より前（Plan の段階）で止める
@@ -165,8 +166,9 @@ namespace AddressTeller.Editor
             ClearScope scope,
             ClearAllPlanState state,
             IReadOnlyList<ValidationResult> duplicateDetails = null,
-            string ownershipError = null)
-            => new ClearAllPlan(scope, state, null, null, string.Empty, duplicateDetails, ownershipError);
+            string ownershipError = null,
+            SettingsGateFailure gateFailure = null)
+            => new ClearAllPlan(scope, state, null, null, string.Empty, duplicateDetails, ownershipError, gateFailure);
 
         internal ClearAllPlan(
             ClearScope scope,
@@ -175,8 +177,10 @@ namespace AddressTeller.Editor
             IReadOnlyCollection<string> ownedGroups,
             string fingerprint,
             IReadOnlyList<ValidationResult> duplicateDetails = null,
-            string ownershipError = null)
+            string ownershipError = null,
+            SettingsGateFailure gateFailure = null)
         {
+            GateFailure = gateFailure;
             Scope = scope;
             State = state;
             Targets = targets ?? Array.Empty<SnapshotEntry>();
@@ -187,6 +191,9 @@ namespace AddressTeller.Editor
         }
 
         public ClearScope Scope { get; }
+
+        /// <summary>設定ゲートの失敗の内訳（設定ファイルか台帳か）。<see cref="ClearAllPlanState.SettingsLoadFailed"/> でなければ null。</summary>
+        public SettingsGateFailure GateFailure { get; }
 
         public ClearAllPlanState State { get; }
 

@@ -1,3 +1,10 @@
+sealed class AddressTeller.Editor.AddressTellerChangeSet
+  Constructor ()
+  Field System.Int32 AddedCount
+  Field System.Int32 ChangedCount
+  Field System.Collections.Generic.List<AddressTeller.Editor.AddressTellerEntryChange> Entries
+  Field System.Int32 RemovedCount
+
 static class AddressTeller.Editor.AddressTellerClearService
   Method static System.Collections.Generic.IReadOnlyList<AddressTeller.Editor.ClearedEntry> Clear(UnityEditor.AddressableAssets.Settings.AddressableAssetSettings settings, AddressTeller.Editor.ClearScope scope, System.Collections.Generic.IReadOnlyCollection<System.String> managedGroups = null)
 
@@ -11,11 +18,50 @@ sealed class AddressTeller.Editor.AddressTellerCliArgs
   Property System.Nullable<AddressTeller.Editor.ReportFormat> ReportFormat { get; }
   Property System.String ReportPath { get; }
 
+sealed class AddressTeller.Editor.AddressTellerEntryChange
+  Constructor ()
+  Field AddressTeller.Editor.AddressTellerEntryState After
+  Field AddressTeller.Editor.AddressTellerEntryState Before
+  Field System.String ChangeType
+  Field System.String Guid
+  Field System.String Note
+  Field System.String Path
+
+sealed class AddressTeller.Editor.AddressTellerEntryState
+  Constructor ()
+  Field System.String Address
+  Field System.String GroupName
+  Field System.Collections.Generic.List<System.String> Labels
+
+sealed class AddressTeller.Editor.AddressTellerExplainAsset
+  Constructor ()
+  Field System.Boolean IsExcluded
+  Field System.String Path
+  Field System.Collections.Generic.List<AddressTeller.Editor.AddressTellerExplainRule> Rules
+  Field System.String ValidationMessage
+  Field System.String ValidationStatus
+
 static class AddressTeller.Editor.AddressTellerExplainMenu
   Method static System.Void Explain()
   Method static System.Boolean ExplainValidate()
   Method static System.Void Preview()
   Method static System.Boolean PreviewValidate()
+
+sealed class AddressTeller.Editor.AddressTellerExplainReport
+  Constructor ()
+  Field System.Collections.Generic.List<AddressTeller.Editor.AddressTellerExplainAsset> Assets
+  Method static AddressTeller.Editor.AddressTellerExplainReport FromJson(System.String json)
+  Method System.String ToJson()
+
+sealed class AddressTeller.Editor.AddressTellerExplainRule
+  Constructor ()
+  Field System.String Description
+  Field System.String ErrorMessage
+  Field System.String GroupName
+  Field System.String Outcome
+  Field System.String ProducedAddress
+  Field System.Collections.Generic.List<System.String> ProducedLabels
+  Field System.String RuleSource
 
 static class AddressTeller.Editor.AddressTellerMenu
   Method static System.Void ApplyAll()
@@ -29,9 +75,109 @@ static class AddressTeller.Editor.AddressTellerMenu
   Method static System.Void ShowUnmatchedAssets()
   Method static System.Void Validate()
 
+sealed class AddressTeller.Editor.AddressTellerOperationDetails
+  Constructor ()
+  Field System.Boolean AutoApplyOnImport
+  Field System.Int32 CheckExitCode
+  Field System.Boolean CompilationStarted
+  Field System.Boolean ExceedsConfiguredLimit
+  Field System.Int32 MaxStaleRemovalsPerRun
+  Field AddressTeller.Editor.AddressTellerPackageCheckInfo PackageCheck
+  Field System.Int32 PendingImportCount
+  Field System.Int32 SnapshotEntryCount
+  Field System.Int32 StaleRemovalCount
+  Field System.Boolean UndoAvailable
+
+sealed class AddressTeller.Editor.AddressTellerOperationResult
+  Constructor ()
+  Field AddressTeller.Editor.AddressTellerChangeSet AppliedChanges
+  Field System.Collections.Generic.List<System.String> Cautions
+  Field static const System.Int32 CurrentSchemaVersion = 1
+  Field static readonly System.Int32 DefaultDetailLimit
+  Field AddressTeller.Editor.AddressTellerOperationDetails Details
+  Field System.Int32 EditorPid
+  Field System.Collections.Generic.List<AddressTeller.Editor.AddressTellerExplainAsset> ExplainAssets
+  Field System.String FinishedAtUtc
+  Field System.Collections.Generic.List<AddressTeller.Editor.AddressTellerResultIssue> Issues
+  Field System.Collections.Generic.List<AddressTeller.Editor.AddressTellerResultItem> Items
+  Field System.String Message
+  Field System.String Operation
+  Field System.String OperationId
+  Field System.String Outcome
+  Field System.String PackageVersion
+  Field System.Boolean PartiallyApplied
+  Field System.String PlanId
+  Field AddressTeller.Editor.AddressTellerPlanMismatch PlanMismatch
+  Field AddressTeller.Editor.AddressTellerChangeSet PlannedChanges
+  Field System.Boolean PlannedMatchesActual
+  Field System.String PreExecutionSnapshotPath
+  Field System.String RefusalReason
+  Field System.String RequestedPlanId
+  Field System.Int32 SchemaVersion
+  Field System.Collections.Generic.List<AddressTeller.Editor.AddressTellerSnapshotInfo> Snapshots
+  Field System.String StartedAtUtc
+  Field AddressTeller.Editor.AddressTellerResultSummary Summary
+  Field System.Boolean Truncated
+  Field System.Boolean WriteStarted
+  Method static AddressTeller.Editor.AddressTellerOperationResult FromJson(System.String json)
+  Method System.String ToJson()
+
+static class AddressTeller.Editor.AddressTellerOutcomes
+  Field static const System.String Executed = "Executed"
+  Field static const System.String Failed = "Failed"
+  Field static const System.String NoChanges = "NoChanges"
+  Field static const System.String Previewed = "Previewed"
+  Field static const System.String Refused = "Refused"
+
+sealed class AddressTeller.Editor.AddressTellerPackageCheckInfo
+  Constructor ()
+  Field System.Boolean Checked
+  Field System.String Error
+  Field System.Collections.Generic.List<System.String> Names
+
+sealed class AddressTeller.Editor.AddressTellerPlanMismatch
+  Constructor ()
+  Field System.Int32 AppearedCount
+  Field System.Boolean Complete
+  Field System.String CurrentPlanId
+  Field System.Int32 DisappearedCount
+  Field System.Collections.Generic.List<AddressTeller.Editor.AddressTellerPlanMismatchExample> Examples
+  Field System.Int32 ModifiedCount
+  Field System.Boolean PreviousPlanAvailable
+  Field System.String PreviousPlanId
+
+sealed class AddressTeller.Editor.AddressTellerPlanMismatchExample
+  Constructor ()
+  Field System.String Change
+  Field System.String Description
+  Field System.String Id
+  Field System.String Kind
+  Field static readonly System.Int32 MaxPerChange
+  Field System.String Path
+
 sealed class AddressTeller.Editor.AddressTellerPostprocessor : UnityEditor.AssetPostprocessor
   Constructor ()
   Method virtual System.Int32 GetPostprocessOrder()
+
+static class AddressTeller.Editor.AddressTellerRefusalReasons
+  Field static const System.String AddressablesNotConfigured = "AddressablesNotConfigured"
+  Field static const System.String AutoSnapshotProtected = "AutoSnapshotProtected"
+  Field static const System.String Compiling = "Compiling"
+  Field static const System.String DuplicateAssetEntry = "DuplicateAssetEntry"
+  Field static const System.String LedgerLoadFailed = "LedgerLoadFailed"
+  Field static const System.String NoUndoTarget = "NoUndoTarget"
+  Field static const System.String OwnershipUnknown = "OwnershipUnknown"
+  Field static const System.String PathOutOfScope = "PathOutOfScope"
+  Field static const System.String PlanMismatch = "PlanMismatch"
+  Field static const System.String PlayMode = "PlayMode"
+  Field static const System.String Reentrant = "Reentrant"
+  Field static const System.String RuleConfigureFailed = "RuleConfigureFailed"
+  Field static const System.String SettingsLoadFailed = "SettingsLoadFailed"
+  Field static const System.String SnapshotLoadFailed = "SnapshotLoadFailed"
+  Field static const System.String SnapshotSaveFailed = "SnapshotSaveFailed"
+  Field static const System.String UnresolvedPackages = "UnresolvedPackages"
+  Field static const System.String Updating = "Updating"
+  Field static const System.String ValidationFailed = "ValidationFailed"
 
 sealed class AddressTeller.Editor.AddressTellerReport
   Constructor ()
@@ -89,6 +235,38 @@ static class AddressTeller.Editor.AddressTellerReportWriter
   Method static System.String ToJson(AddressTeller.Editor.AddressTellerReport report)
   Method static System.Boolean WriteToFile(System.String path, AddressTeller.Editor.AddressTellerReport report, AddressTeller.Editor.ReportFormat format, System.Boolean treatDriftAsFailure = true, System.Boolean treatUnmatchedAsFailure = false)
 
+sealed class AddressTeller.Editor.AddressTellerResultCount
+  Constructor ()
+  Field System.Int32 Count
+  Field System.String Name
+
+sealed class AddressTeller.Editor.AddressTellerResultIssue
+  Constructor ()
+  Field System.Boolean Blocking
+  Field System.String Message
+  Field System.Boolean Ok
+  Field System.String Path
+  Field System.String Status
+
+sealed class AddressTeller.Editor.AddressTellerResultItem
+  Constructor ()
+  Field System.String Detail
+  Field System.String GroupName
+  Field System.String Id
+  Field System.String Kind
+  Field System.Collections.Generic.List<System.String> Labels
+  Field System.String Name
+  Field System.String Path
+  Field System.String Reason
+
+sealed class AddressTeller.Editor.AddressTellerResultSummary
+  Constructor ()
+  Field System.Int32 IssueCount
+  Field System.Int32 ItemCount
+  Field System.Collections.Generic.List<AddressTeller.Editor.AddressTellerResultCount> ItemCounts
+  Field System.Int32 NoticeCount
+  Field System.String Text
+
 static class AddressTeller.Editor.AddressTellerService
   Method static System.Collections.Generic.IReadOnlyList<AddressTeller.Editor.ValidationResult> ApplyAll(System.Collections.Generic.IEnumerable<System.String> paths, UnityEditor.AddressableAssets.Settings.AddressableAssetSettings settings = null)
   Method static System.Collections.Generic.IReadOnlyList<AddressTeller.Editor.ValidationResult> ApplyAll(System.Collections.Generic.IEnumerable<System.String> paths, UnityEditor.AddressableAssets.Settings.AddressableAssetSettings settings, AddressTeller.Editor.IProgressReporter progress)
@@ -129,6 +307,16 @@ sealed class AddressTeller.Editor.AddressTellerSnapshot
   Field System.String UnityVersion
   Method static AddressTeller.Editor.AddressTellerSnapshot FromJson(System.String json)
   Method System.String ToJson()
+
+sealed class AddressTeller.Editor.AddressTellerSnapshotInfo
+  Constructor ()
+  Field System.String CapturedAtIso
+  Field System.String Comment
+  Field System.Int32 EntryCount
+  Field System.String FileName
+  Field System.String Kind
+  Field System.String LoadError
+  Field System.String Path
 
 static class AddressTeller.Editor.AddressTellerSnapshotMenu
   Method static System.Void SaveSnapshot()

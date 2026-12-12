@@ -5,56 +5,65 @@ using UnityEngine;
 namespace AddressTeller.Editor
 {
     /// <summary>
-    /// Explain（<see cref="RuleExplainService.Explain"/>）の結果を CI/外部ツール向けに構造化したレポート。
-    /// JsonUtility でシリアライズするため public フィールドで構成する。
-    /// 生成元（<see cref="AddressTellerExplainReportBuilder"/>）が internal であり利用者からの到達手段が無いため、
-    /// この型自体も internal とする（外部公開する場合は CLI/エクスポート経路の新設とあわせて再検討する）。
+    /// Structured result of explaining how rules evaluate assets, for CI and external tools.
+    /// Composed of public fields since it is serialized with JsonUtility.
     /// </summary>
     [Serializable]
-    internal sealed class AddressTellerExplainReport
+    public sealed class AddressTellerExplainReport
     {
+        /// <summary>One element per explained asset, in Ordinal order of path.</summary>
         public List<AddressTellerExplainAsset> Assets = new();
 
+        /// <summary>Serializes this report to pretty-printed JSON via <see cref="JsonUtility"/>.</summary>
         public string ToJson() => JsonUtility.ToJson(this, true);
 
+        /// <summary>Deserializes a report previously produced by <see cref="ToJson"/>.</summary>
         public static AddressTellerExplainReport FromJson(string json) => JsonUtility.FromJson<AddressTellerExplainReport>(json);
     }
 
-    /// <summary>1アセット分の Explain 結果。</summary>
+    /// <summary>Explain result for one asset.</summary>
     [Serializable]
-    internal sealed class AddressTellerExplainAsset
+    public sealed class AddressTellerExplainAsset
     {
+        /// <summary>Asset path.</summary>
         public string Path;
 
-        /// <summary>AssetFilter.ShouldExclude により評価対象外と判定された場合 true。</summary>
+        /// <summary>True when the asset was excluded from evaluation (by the asset filter).</summary>
         public bool IsExcluded;
 
-        /// <summary><see cref="ValidationStatus"/> の名前（例: "ConflictingAddress"）。除外時は空文字。</summary>
+        /// <summary>Name of the <see cref="AddressTeller.Editor.ValidationStatus"/> value (for example "ConflictingAddress"). Empty string when excluded.</summary>
         public string ValidationStatus;
 
-        /// <summary>除外時は空文字。</summary>
+        /// <summary>Human-readable validation message. Empty string when excluded.</summary>
         public string ValidationMessage;
 
+        /// <summary>Evaluation details, one per rule.</summary>
         public List<AddressTellerExplainRule> Rules = new();
     }
 
-    /// <summary>1ルール×1アセットの評価詳細。</summary>
+    /// <summary>Evaluation detail of one rule for one asset.</summary>
     [Serializable]
-    internal sealed class AddressTellerExplainRule
+    public sealed class AddressTellerExplainRule
     {
+        /// <summary>Description of where the rule came from (rule class and condition).</summary>
         public string RuleSource;
+
+        /// <summary>Name of the group the rule targets.</summary>
         public string GroupName;
+
+        /// <summary>Description of the rule's condition.</summary>
         public string Description;
 
-        /// <summary><see cref="RuleMatchOutcome"/> の名前（例: "Matched"）。JsonUtility が enum を扱えないため文字列で持つ。</summary>
+        /// <summary>Name of the evaluation outcome (for example "Matched"). A string because JsonUtility cannot serialize enums by name.</summary>
         public string Outcome;
 
-        /// <summary>Matched かつ AddressSelector が指定されている場合のアドレス。それ以外は空文字。</summary>
+        /// <summary>The address the rule produced. Empty string unless the rule matched and produces an address.</summary>
         public string ProducedAddress;
 
+        /// <summary>Labels the rule produced.</summary>
         public List<string> ProducedLabels = new();
 
-        /// <summary>Errored の場合の例外メッセージ。それ以外は空文字。</summary>
+        /// <summary>Exception message when the rule threw. Empty string otherwise.</summary>
         public string ErrorMessage;
     }
 }

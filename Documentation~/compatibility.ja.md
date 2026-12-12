@@ -261,9 +261,102 @@ Project Settings の UI 自体（`Project Settings > AddressTeller`、プロバ�
 
 評価挙動を変える新規設定を、明示的に有効化した場合にのみ挙動が変わる形（既定OFFのオプトイン）で追加することは非破壊的です。オプトインしないプロジェクトの挙動は変わらないためです。
 
+### 10. Automation API の結果 JSON
+
+自動化操作の結果型である公開型 `AddressTellerOperationResult`（`Editor/Application/Automation/AddressTellerOperationResult.cs`）が生成します。`JsonUtility` でシリアライズされるため、C# のフィールド名がそのまま（キャメルケース変換なしで）JSON キーになります。全操作が 1 つの型を共有します。`JsonUtility` は継承を扱えず、空のオブジェクトを省略することもできないため、操作固有の情報は以下の共通の部品に入れ、操作が使わない部品は空（空配列・0・空文字・`false`）のままにします。すべてのキーが常に存在します。
+
+**JSON キー**（インデントはネストを表す）:
+
+```
+SchemaVersion                                         (System.Int32)
+PackageVersion, Operation, Outcome, RefusalReason, Message   (System.String)
+OperationId, PlanId, RequestedPlanId, StartedAtUtc, FinishedAtUtc   (System.String)
+EditorPid                                             (System.Int32)
+WriteStarted, PartiallyApplied, PlannedMatchesActual, Truncated   (System.Boolean)
+PreExecutionSnapshotPath                              (System.String)
+Summary
+  Text                                                (System.String)
+  IssueCount, NoticeCount, ItemCount                  (System.Int32)
+  ItemCounts[]
+    Name                                              (System.String)
+    Count                                             (System.Int32)
+Cautions[]                                            (System.String)
+Issues[]
+  Path, Status, Message                               (System.String)
+  Blocking, Ok                                        (System.Boolean)
+PlannedChanges, AppliedChanges                        (同じ形)
+  AddedCount, RemovedCount, ChangedCount              (System.Int32)
+  Entries[]
+    Guid, Path, ChangeType, Note                      (System.String)
+    Before / After
+      Address, GroupName                              (System.String)
+      Labels[]                                        (System.String)
+Items[]
+  Kind, Id, Name, GroupName, Path, Reason, Detail     (System.String)
+  Labels[]                                            (System.String)
+Snapshots[]
+  Path, FileName, Kind, CapturedAtIso, Comment, LoadError   (System.String)
+  EntryCount                                          (System.Int32)
+ExplainAssets[]
+  Path, ValidationStatus, ValidationMessage           (System.String)
+  IsExcluded                                          (System.Boolean)
+  Rules[]
+    RuleSource, GroupName, Description, Outcome, ProducedAddress, ErrorMessage   (System.String)
+    ProducedLabels[]                                  (System.String)
+PlanMismatch
+  PreviousPlanId, CurrentPlanId                       (System.String)
+  PreviousPlanAvailable, Complete                     (System.Boolean)
+  AppearedCount, DisappearedCount, ModifiedCount      (System.Int32)
+  Examples[]
+    Change, Kind, Id, Path, Description               (System.String)
+Details
+  StaleRemovalCount, MaxStaleRemovalsPerRun, CheckExitCode, SnapshotEntryCount, PendingImportCount   (System.Int32)
+  ExceedsConfiguredLimit, UndoAvailable, CompilationStarted, AutoApplyOnImport   (System.Boolean)
+  PackageCheck
+    Checked                                           (System.Boolean)
+    Names[], Error                                    (System.String)
+```
+
+**値の語彙**:
+
+- `Outcome`: `"Previewed"`（何も書いていない。`PlanId` が確認用の Plan を指す）、`"NoChanges"`（やることが無い。プレビューの `NoChanges` は `PlanId` を持たず、実行呼び出しの結果は実行した Plan の `PlanId` を持つ）、`"Executed"`（完了。読み取り専用の操作もこれを返す）、`"Refused"`（前提を満たさず何も書いていない。`RefusalReason` を参照）、`"Failed"`（例外またはキャンセルで終わった。`WriteStarted` が true なら部分適用の可能性があり、`PartiallyApplied` を参照）。
+- `RefusalReason`（`Outcome` が `"Refused"` のときだけ入る。設定ファイルが壊れていれば `SettingsLoadFailed`、ラベル台帳が壊れていれば `LedgerLoadFailed` で、`Message` に読み込みゲートが返した理由が入る）: `PlayMode`、`Compiling`、`Updating`、`AddressablesNotConfigured`、`SettingsLoadFailed`、`LedgerLoadFailed`、`RuleConfigureFailed`、`ValidationFailed`、`DuplicateAssetEntry`、`SnapshotSaveFailed`、`SnapshotLoadFailed`、`NoUndoTarget`、`PathOutOfScope`、`OwnershipUnknown`、`PlanMismatch`、`Reentrant`、`UnresolvedPackages`、`AutoSnapshotProtected`。いずれも `AddressTellerRefusalReasons` の `const string` です（`Outcome` の値は `AddressTellerOutcomes`）。このため承認テストのベースラインがすべての値を記録します。
+- `Entries[].ChangeType`: `"Added"` / `"Removed"` / `"Changed"`。`Entries[]` は削除、変更、追加の順で、それぞれ `Guid` の Ordinal 順に並びます。切り詰めたときに影響の大きいものが残るようにするためです。
+- `Entries[].Note`: 操作が入れる自由記述のヒント。入れない操作では空です。`RemoveEntriesForMissingAssets` では、エントリがキャッシュしているアセットパス（`Path`）の分類で、`"UnderAssets"`・`"UnderPackages"`・`"NoCachedPath"` のいずれかです。
+- `Items[].Kind`（開いた語彙）: `"RestoreSkipped"`（`Reason` は `InvalidEntry`・`GroupNotFound`・`Missing`・`PendingImport`）、`"RestoreIssue"`（Plan が予告しなかった問題）、`"UnusedLabel"`、`"RemovedLabel"`、`"GroupToCreate"`、`"KeptBecauseExists"`、`"KeptBecausePendingImport"`、`"UnmatchedAsset"`。`Id` は `Kind` によって GUID・ラベル名・グループ名・アセットパスのいずれかです。`Items[]` は `Kind`、`Id`（Ordinal）の順に並びます。
+- `Snapshots[].Kind`: `"Manual"`（SnapshotFolder 直下）、`"Auto"`、`"Clear"`（予約されたサブフォルダ。[スナップショットファイル](#6-スナップショットファイル)参照）。
+- `PlanMismatch.Examples[].Change`: `"Appeared"` / `"Disappeared"` / `"Modified"`。
+
+**フィールド**:
+
+- `PlannedChanges` は、Plan または読み取り専用のプレビューが「変わる」と言っている内容です。`AppliedChanges` は実行後に測った実際の変化です。両者が等しいとき `PlannedMatchesActual` が true になります。どちらも[レポート出力](#5-レポート出力json--junit-xml)の `Drift[]` とは別の概念です。`Drift[]` は `CheckCLI` が報告する「ルールと Addressables の、まだ適用されていない差」で、`PlannedChanges` は 1 つの操作がこれから書こうとしている内容です。
+- `Summary.IssueCount`・`Summary.NoticeCount`・`Summary.ItemCount`・`Summary.ItemCounts[]`、および `PlannedChanges` / `AppliedChanges` の `*Count` は常に全件の数です。呼び出し側の詳細件数の上限で配列を切り詰めたときは `Truncated` が true になり、配列には上記の並び順の先頭の要素だけが入ります。
+- `Issues[]` の `Path` / `Status` / `Blocking` / `Ok` の意味はレポートの `Issues[]` と同じです。問題（`Ok` が false）が先に並びます。
+- `Details.CheckExitCode`（`Validate` 操作）は、同じ状態で `CheckCLI` が返す終了コードです。結果にはデータとして載せるだけで、`CheckCLI` のプロセスの終了コードとは別物であり、自動化 API では変わりません。
+- `PlanId` は不透明な識別子です。形式は契約外で、プレビューから状態が変わっていないことを示すだけです。人間の承認ではありません。
+- `RequestedPlanId` は、実行呼び出しで呼び出し元が渡した `planId` をそのまま返したものです。プレビューと読み取り専用の操作では空です。結果と要求の対応は `PlanId` ではなく `RequestedPlanId` と `Operation` で取ってください。状態が変わったための拒否では、`PlanId` に新しい Plan の id が入るためです。
+- `Details.StaleRemovalCount`・`Details.MaxStaleRemovalsPerRun`・`Details.ExceedsConfiguredLimit`・`Details.UndoAvailable` は ApplyAll のプレビューが埋めます。順に、削除するエントリ数、設定の上限（0 は無制限）、件数が 1 以上の上限を超えるか、実行前に自動スナップショットを取るか（UndoLastApply の戻り先があるか）です。上限を超えてもプレビューは止まりません。上限を適用するのは非対話の経路です。
+- UndoLastApply のプレビューの `NoChanges` は、実際には何も変わらないことを表します。最後の自動スナップショットとの差分があっても、それが残される（所有グループの外）かスキップされるエントリだけなら `NoChanges` で、`Cautions` と `Items` には載ります。一方 ApplyAll のプレビューが `NoChanges` になるのは、計画した差分が空で、かつ `Ok` が false の issue（未宣言のルールの重なりを除く）が無いときだけです。差分が空でもそうした issue があれば `Previewed`（`PlanId` あり）になり、issue は `Issues[]` に載ります。これはメニューの挙動に合わせています。
+- `Summary.ItemCount` は、その操作の主配列（`Items`・`Snapshots`・`ExplainAssets` のうち埋めるもの）の切り詰め前の全件数です。`Summary.ItemCounts[]` は `Items` だけの内訳です。
+- `WriteStarted` は Addressables への書き込みに着手したことを表します。SaveSnapshot が書くのはスナップショットのファイルだけなので、その `WriteStarted` は常に false です。
+- `PartiallyApplied` が true になるのは `Outcome` が `"Failed"` で `WriteStarted` が true のときだけで、`AppliedChanges` に実際に反映した分が載ります。
+- `PlanMismatch` は `RefusalReason` が `"PlanMismatch"` のときだけ意味を持ちます。そのとき結果は新しい Plan も持ち、その `PlanId` は `PlanMismatch.CurrentPlanId` と一致し、`Summary.Text` は新しいプレビューの文言です（拒否の理由は `Message`）。3 つの件数が全部 0 なのに id が違うときは、`Examples[]` に `Kind` が `"PlanInputs"` の例が 1 件入ります。一覧にある行の外（設定・引数・所有グループ）が変わったことを表します。前回の Plan の内容がもう分からないとき `PreviousPlanAvailable` は false で、件数は 0 です。どちらかの Plan が切り詰められていたとき `Complete` は false で、件数は下限です。
+
+**結果ファイル**: 書き込みを行う操作は `planId` を取り、実行したときに結果を `Library/AddressTeller/LastOperationResult.json` へ 1 つの `AddressTellerOperationResult` JSON として保存します。パスと構造はこのポリシーの保証対象です。`FinishedAtUtc` が空のファイルは実行中の結果です。実行前スナップショットの後、Addressables への最初の書き込みの直前に 1 回だけ書かれるため、書き込みに着手した後にしか現れず、必ず `WriteStarted` が true で `Outcome` は空です（実行中は `Outcome` の値ではありません）。操作が終わると最終結果で上書きされます。`EditorPid` が現在の Editor と違う実行中のファイルが残っていれば、書き込み中に Editor が止まったことを示し、`PreExecutionSnapshotPath` が戻す先のスナップショットです。
+
+**`SchemaVersion`**: 現在は `1`（`AddressTellerOperationResult.CurrentSchemaVersion`）。JSON キーの削除・改名、または既存キーの意味の変更で増やします。**`1.0.0` より前でも増やします**（`0.x` で破壊的変更を許すこのポリシーの他の項目とは異なります）。キーの追加では増やしません。`AddressTellerOperationResult.FromJson` は、サポートしている版より大きい `SchemaVersion` を `null` で拒否し、版番号だけを含む警告ログを出します。不正な JSON で `JsonUtility` が投げる例外は catch しません。
+
+**開いた語彙**: `Outcome`・`RefusalReason`・`Items[].Kind`・`Entries[].Note`・`Snapshots[].Kind`・`PlanMismatch.Examples[].Change` は開いた語彙で、マイナーリリースで値を追加することがあります。値の削除・改名は破壊的変更です。消費者側の義務は [Enum](#enum) と同じです。
+
+**消費者側の義務**: 未知の JSON フィールドは無視すること。`SchemaVersion` を確認すること。未知の `Outcome` や `RefusalReason` は、成功ではなく問題として扱う（フェイルクローズ）こと。`PlanId` を解析しないこと。
+
+**明示的に対象外**: `Message`・`Summary.Text`・`Cautions[]`・`Issues[].Message`・`Items[].Detail`・`PlanMismatch.Examples[].Description` の文言、`OperationId` と `PlanId` の形式、`Examples[]` に選ばれる要素。
+
 ## Enum
 
 `ValidationStatus`、`ClearScope`、`ReportFormat`、`DistributionFormat`、`SnapshotRestoreMode`、`BundleModeKind` はいずれも **open enum** です。このパッケージはマイナーリリースでこれらのいずれにも新しいメンバーを追加できます。メンバーのリネーム・削除、または既存メンバーに割り当てられた数値の変更（別のメンバーへの数値の使い回しを含む）は**メジャー**（破壊的）変更です。`1.0.0` 以降は、これらの enum のメンバーと数値の対応関係が凍結されます。新しいメンバーは常に既存の最大値の後ろにのみ追加されます。ソースコード上の宣言順だけを、いずれのメンバーの割り当て数値も変えずに入れ替えることは、破壊的でも検知可能でもありません（[この文書がどう強制されるか](#この文書がどう強制されるか)を参照）。`1.0.0` より前であっても、意図しないリネーム・削除・数値のずれは同じ節の記載の通り機械的に検知されます。
+
+[Automation API の結果 JSON](#10-automation-api-の結果-json) の `Outcome` と `RefusalReason` も、同じ種類の開いた語彙です。`JsonUtility` が enum を数値で書き出すため C# の enum ではなく文字列で持ちます。上の 6 つの enum には数えませんが、この節の規則は同じように当てはまります。マイナーリリースで値を追加することがあり、値の削除・改名は破壊的変更で、消費者は未知の値を問題として扱わなければなりません。
 
 **メンバー追加がコンパイルを壊さずに実行時の挙動を壊しうる理由**: `default` アームの無い `switch` 文は、認識していない新しいenum値に対してもコンパイル・実行ができてしまいます。ただ何もしない（あるいは周辺コード次第でフォールスルーする）だけで、これは呼び出し元が見たことのないステータスに対してはたいてい誤った挙動です。追加をパッチではなくマイナーとして扱うのはこのためです。ビルドは失敗しないものの、CHANGELOGで可視化され、これらの型を網羅的に `switch` しているコードの持ち主に検討してもらうことを意図しています。
 
@@ -326,5 +419,5 @@ Project Settings の UI 自体（`Project Settings > AddressTeller`、プロバ�
 
 ## この文書がどう強制されるか
 
-- [公開C# API](#1-公開c-api) については、承認テストのベースラインファイルが機械的なチェックです。未承認の差分は `PublicApiApprovalTests` を失敗させます。これらの `.approved.txt` ファイルの変更は、同じ変更の中でCHANGELOG.ja.mdへの記載（該当する場合は **BREAKING** 表記）とセットにしてください。これは [Enum](#enum) で述べたメンバー・数値対応にも及びます。ベースラインは各メンバーを `EnumMember <名前> = <数値>`（`PublicApiSurfaceFormatter.FormatType`）として記録するため、リネーム・削除、または既存メンバーに割り当てられた数値の変更はいずれもこの記録行を変化させ、他の公開API変更と同じ仕組みで検知されます（破壊的かどうかの分類自体は引き続き [Enum](#enum) の規則に従い、承認ファイルの差分は検知シグナルにすぎません）。この6つの enum のすべてのメンバーが（コンパイラの自動採番に頼らず）明示的な数値を持つため、検知されないのは、ソースコード上の宣言順だけを、いずれのメンバーの割り当て数値も変えずに入れ替えるケースです。承認ファイル上のテキストは宣言順ではなくメンバー名でソートされているため、この入れ替えは記録に現れません。また実行時の挙動にも影響しません。これらの enum に対するソート・比較（例: [レポート出力](#5-レポート出力json--junit-xml) の `Bundles[]` のタイブレーク）はソースファイル上の位置ではなく数値そのものを使うためです。
+- [公開C# API](#1-公開c-api) については、承認テストのベースラインファイルが機械的なチェックです。未承認の差分は `PublicApiApprovalTests` を失敗させます。これらの `.approved.txt` ファイルの変更は、同じ変更の中でCHANGELOG.ja.mdへの記載（該当する場合は **BREAKING** 表記）とセットにしてください。これは [Enum](#enum) で述べたメンバー・数値対応にも及びます。ベースラインは各メンバーを `EnumMember <名前> = <数値>`（`PublicApiSurfaceFormatter.FormatType`）として記録するため、リネーム・削除、または既存メンバーに割り当てられた数値の変更はいずれもこの記録行を変化させ、他の公開API変更と同じ仕組みで検知されます（破壊的かどうかの分類自体は引き続き [Enum](#enum) の規則に従い、承認ファイルの差分は検知シグナルにすぎません）。この6つの enum のすべてのメンバーが（コンパイラの自動採番に頼らず）明示的な数値を持つため、検知されないのは、ソースコード上の宣言順だけを、いずれのメンバーの割り当て数値も変えずに入れ替えるケースです。承認ファイル上のテキストは宣言順ではなくメンバー名でソートされているため、この入れ替えは記録に現れません。また実行時の挙動にも影響しません。これらの enum に対するソート・比較（例: [レポート出力](#5-レポート出力json--junit-xml) の `Bundles[]` のタイブレーク）はソースファイル上の位置ではなく数値そのものを使うためです。 [Automation API の結果 JSON](#10-automation-api-の結果-json) のキーは、シリアライズしたキー名を比べるゴールデンテストで固定されており、キーの削除・改名はそこで検出されます。`Outcome` と `RefusalReason` の語彙の値は `AddressTellerOutcomes` と `AddressTellerRefusalReasons` の `const string` フィールドで、ベースラインは `Field static const System.String <名前> = "<値>"` として記録します。そのため改名・削除は同じ仕組みで検知されます。
 - この文書のそれ以外の項目（CLIエントリポイント・引数・exit code・レポート/スナップショット形式・設定フィールド名・メニューパス・ルール記述の挙動）には自動検知の仕組みがありません。これらのいずれかが黙って変わってもCIは失敗しません。この文書の列挙が、意図しない変更と壊れた消費者との間にある唯一の防波堤です。上記で参照したソースファイルを変更する際は、その変更がここに列挙した項目に触れていないか確認してください。

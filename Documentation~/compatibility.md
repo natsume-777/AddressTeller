@@ -257,9 +257,102 @@ The following aspects of how `AddressRuleBase` subclasses are collected and eval
 
 Adding a new, off-by-default opt-in setting that changes evaluation behavior only when explicitly enabled is non-breaking, since it does not change behavior for projects that don't opt in.
 
+### 10. Automation API Result JSON
+
+Produced by the public `AddressTellerOperationResult` (`Editor/Application/Automation/AddressTellerOperationResult.cs`), the result type of the automation operations. Serialized with `JsonUtility`, so the JSON keys are exactly the C# field names (no camelCase conversion). One type serves every operation: `JsonUtility` cannot serialize subclasses and cannot omit an empty object, so operation-specific information goes into the shared parts below, and a part an operation does not use is left empty (empty array, zero counts, empty strings, `false`). Every key is always present.
+
+**JSON keys** (nesting shown by indentation):
+
+```
+SchemaVersion                                         (System.Int32)
+PackageVersion, Operation, Outcome, RefusalReason, Message   (System.String)
+OperationId, PlanId, RequestedPlanId, StartedAtUtc, FinishedAtUtc   (System.String)
+EditorPid                                             (System.Int32)
+WriteStarted, PartiallyApplied, PlannedMatchesActual, Truncated   (System.Boolean)
+PreExecutionSnapshotPath                              (System.String)
+Summary
+  Text                                                (System.String)
+  IssueCount, NoticeCount, ItemCount                  (System.Int32)
+  ItemCounts[]
+    Name                                              (System.String)
+    Count                                             (System.Int32)
+Cautions[]                                            (System.String)
+Issues[]
+  Path, Status, Message                               (System.String)
+  Blocking, Ok                                        (System.Boolean)
+PlannedChanges, AppliedChanges                        (same shape)
+  AddedCount, RemovedCount, ChangedCount              (System.Int32)
+  Entries[]
+    Guid, Path, ChangeType, Note                      (System.String)
+    Before / After
+      Address, GroupName                              (System.String)
+      Labels[]                                        (System.String)
+Items[]
+  Kind, Id, Name, GroupName, Path, Reason, Detail     (System.String)
+  Labels[]                                            (System.String)
+Snapshots[]
+  Path, FileName, Kind, CapturedAtIso, Comment, LoadError   (System.String)
+  EntryCount                                          (System.Int32)
+ExplainAssets[]
+  Path, ValidationStatus, ValidationMessage           (System.String)
+  IsExcluded                                          (System.Boolean)
+  Rules[]
+    RuleSource, GroupName, Description, Outcome, ProducedAddress, ErrorMessage   (System.String)
+    ProducedLabels[]                                  (System.String)
+PlanMismatch
+  PreviousPlanId, CurrentPlanId                       (System.String)
+  PreviousPlanAvailable, Complete                     (System.Boolean)
+  AppearedCount, DisappearedCount, ModifiedCount      (System.Int32)
+  Examples[]
+    Change, Kind, Id, Path, Description               (System.String)
+Details
+  StaleRemovalCount, MaxStaleRemovalsPerRun, CheckExitCode, SnapshotEntryCount, PendingImportCount   (System.Int32)
+  ExceedsConfiguredLimit, UndoAvailable, CompilationStarted, AutoApplyOnImport   (System.Boolean)
+  PackageCheck
+    Checked                                           (System.Boolean)
+    Names[], Error                                    (System.String)
+```
+
+**Value vocabulary**:
+
+- `Outcome`: `"Previewed"` (nothing was written; `PlanId` identifies the plan to confirm), `"NoChanges"` (nothing to do; a preview's `NoChanges` has no `PlanId`, while the result of an executing call carries the `PlanId` of the plan it executed), `"Executed"` (completed; also what a read-only operation returns), `"Refused"` (a precondition was not met and nothing was written; see `RefusalReason`), `"Failed"` (threw or was cancelled; if `WriteStarted` is true it may be partially applied, see `PartiallyApplied`).
+- `RefusalReason` (set only when `Outcome` is `"Refused"`; a broken settings file is `SettingsLoadFailed`, a broken label ledger is `LedgerLoadFailed`, and `Message` carries the reason the load gate reported): `PlayMode`, `Compiling`, `Updating`, `AddressablesNotConfigured`, `SettingsLoadFailed`, `LedgerLoadFailed`, `RuleConfigureFailed`, `ValidationFailed`, `DuplicateAssetEntry`, `SnapshotSaveFailed`, `SnapshotLoadFailed`, `NoUndoTarget`, `PathOutOfScope`, `OwnershipUnknown`, `PlanMismatch`, `Reentrant`, `UnresolvedPackages`, `AutoSnapshotProtected`. Each is a `const string` of `AddressTellerRefusalReasons` (the `Outcome` values are those of `AddressTellerOutcomes`), so the approval baseline records every value.
+- `Entries[].ChangeType`: `"Added"`, `"Removed"`, `"Changed"`. `Entries[]` lists removals first, then changes, then additions, each by `Guid` in Ordinal order, so that truncation keeps the most consequential entries.
+- `Entries[].Note`: free-form hint, empty unless set. For `RemoveEntriesForMissingAssets` it classifies the entry's cached asset path (`Path`): `"UnderAssets"`, `"UnderPackages"`, `"NoCachedPath"`.
+- `Items[].Kind` (open vocabulary): `"RestoreSkipped"` (`Reason` is `InvalidEntry`, `GroupNotFound`, `Missing` or `PendingImport`), `"RestoreIssue"` (a problem the plan did not predict), `"UnusedLabel"`, `"RemovedLabel"`, `"GroupToCreate"`, `"KeptBecauseExists"`, `"KeptBecausePendingImport"`, `"UnmatchedAsset"`. `Id` is a GUID, label, group name or asset path depending on `Kind`. `Items[]` is ordered by `Kind`, then `Id` (Ordinal).
+- `Snapshots[].Kind`: `"Manual"` (directly under the snapshot folder), `"Auto"`, `"Clear"` (the reserved subfolders, see [Snapshot Files](#6-snapshot-files)).
+- `PlanMismatch.Examples[].Change`: `"Appeared"`, `"Disappeared"`, `"Modified"`.
+
+**Fields**:
+
+- `PlannedChanges` is what a plan or read-only preview says will change; `AppliedChanges` is the change measured after an execution. `PlannedMatchesActual` is true when the two are equal. Neither is the `Drift[]` of the [Report Output](#5-report-output-json--junit-xml): `Drift[]` is the not-yet-applied difference between the rules and Addressables, reported by `CheckCLI`; `PlannedChanges` is what one specific operation intends to write.
+- `Summary.IssueCount`, `Summary.NoticeCount`, `Summary.ItemCount`, `Summary.ItemCounts[]` and the `*Count` fields of `PlannedChanges` / `AppliedChanges` are always totals. When an array is cut at the caller's detail limit, `Truncated` is true and the array holds only the first elements in the order given above.
+- `Issues[]` has the same `Path` / `Status` / `Blocking` / `Ok` semantics as the `Issues[]` of the report, problems (`Ok` false) first.
+- `Details.CheckExitCode` (the `Validate` operation) is the exit code `CheckCLI` produces for the same state. The result carries it as data; the process exit code of `CheckCLI` is a separate thing and is not changed by the automation API.
+- `PlanId` is an opaque identifier: its format is not part of the contract, and it proves only that the state is unchanged since the preview; it is not a human approval.
+- `RequestedPlanId` is the `planId` the caller passed to an executing call, returned unchanged; it is empty for previews and read-only operations. Match a result to its request by `RequestedPlanId` and `Operation`, not by `PlanId`: a refusal because the state changed carries the new plan's id in `PlanId`.
+- `Details.StaleRemovalCount`, `Details.MaxStaleRemovalsPerRun`, `Details.ExceedsConfiguredLimit` and `Details.UndoAvailable` are filled by the ApplyAll preview: the number of entries it would remove, the configured limit (0 means unlimited), whether the count exceeds a limit of 1 or more, and whether an automatic snapshot is taken before the apply (so that UndoLastApply has a target). Exceeding the limit does not stop the preview; the limit is enforced by the non-interactive paths.
+- The `NoChanges` of the UndoLastApply preview means that nothing would actually change: the differences from the last automatic snapshot may exist but be entries that are kept (outside the owned groups) or skipped. `Cautions` and `Items` still list them. The ApplyAll preview, in contrast, is `NoChanges` only when the planned difference is empty and there is no issue with `Ok` false (an undeclared rule overlap excepted); an empty difference with such an issue is `Previewed` with a `PlanId`, and the issue is listed in `Issues[]`. This matches the menu.
+- `Summary.ItemCount` is the number of elements of the main array of the operation before truncation (`Items`, `Snapshots` or `ExplainAssets`, whichever it fills); `Summary.ItemCounts[]` breaks down `Items` only.
+- `WriteStarted` means writing to Addressables started. SaveSnapshot writes only a snapshot file, so its `WriteStarted` is always false.
+- `PartiallyApplied` is true only with `Outcome` `"Failed"` and `WriteStarted` true, and `AppliedChanges` then lists what was actually applied.
+- `PlanMismatch` is meaningful only when `RefusalReason` is `"PlanMismatch"`; the result then also carries the new plan, whose `PlanId` equals `PlanMismatch.CurrentPlanId`, and `Summary.Text` is the new preview's text (the reason of the refusal is in `Message`). When all three counts are 0 but the ids differ, `Examples[]` holds one example with `Kind` `"PlanInputs"`: something outside the listed rows (settings, arguments, owned groups) changed. `PreviousPlanAvailable` is false when the previous plan's content is no longer known (its counts are then 0). `Complete` is false when either plan was truncated, so the counts are lower bounds.
+
+**Result file**: operations that write take a `planId` and, when they execute, save their result to `Library/AddressTeller/LastOperationResult.json` as one `AddressTellerOperationResult` JSON object. The path and the structure are covered by this policy. A file whose `FinishedAtUtc` is empty is a result still in progress: it is written once, after the pre-execution snapshot and just before the first write to Addressables, so it appears only after writing has started and always has `WriteStarted` true and an empty `Outcome` (a running state is not an `Outcome` value). It is replaced by the final result when the operation ends. A leftover in-progress file whose `EditorPid` differs from the current Editor's means the Editor stopped while writing; `PreExecutionSnapshotPath` names the snapshot to restore from.
+
+**`SchemaVersion`**: currently `1` (`AddressTellerOperationResult.CurrentSchemaVersion`). Removing or renaming a JSON key, or changing the meaning of an existing key, increments it, **including before `1.0.0`** (unlike the rest of this policy, which allows breaking changes in `0.x`). Adding a key does not. `AddressTellerOperationResult.FromJson` returns `null` and logs a warning naming only the version numbers when `SchemaVersion` is greater than the supported value; it does not catch the exception `JsonUtility` throws for malformed JSON.
+
+**Open vocabularies**: `Outcome`, `RefusalReason`, `Items[].Kind`, `Entries[].Note`, `Snapshots[].Kind` and `PlanMismatch.Examples[].Change` are open: a minor release may add values. Removing or renaming a value is breaking. See [Enums](#enums) for the consumer obligations, which apply here unchanged.
+
+**Consumer obligations**: ignore unknown JSON fields; check `SchemaVersion`; treat an unrecognized `Outcome` or `RefusalReason` as a problem (fail closed), and never as success; do not parse `PlanId`.
+
+**Explicitly not covered**: the wording of `Message`, `Summary.Text`, `Cautions[]`, `Issues[].Message`, `Items[].Detail` and `PlanMismatch.Examples[].Description`; the format of `OperationId` and `PlanId`; which `Examples[]` are chosen.
+
 ## Enums
 
 `ValidationStatus`, `ClearScope`, `ReportFormat`, `DistributionFormat`, `SnapshotRestoreMode`, and `BundleModeKind` are all **open enums**: this package may append new members to any of them in a minor release. Renaming a member, removing a member, or changing an existing member's assigned numeric value (including reusing an already-assigned number for a different member) is a **major** (breaking) change. From `1.0.0`, each of these enums' member-to-number mapping is frozen; new members are only ever appended after the highest existing value. Reordering members' declarations in source without changing any member's assigned value is neither breaking nor detectable — see [How This Is Enforced](#how-this-is-enforced). Even before `1.0.0`, an accidental rename, removal, or number shift is already caught mechanically — see the same section.
+
+The `Outcome` and `RefusalReason` fields of the [Automation API Result JSON](#10-automation-api-result-json) are open vocabularies of the same kind. They are strings rather than C# enums because `JsonUtility` writes enums as numbers, and they are not counted among the six enums above; the rules in this section apply to them in the same way: a minor release may add values, removing or renaming a value is breaking, and consumers must handle an unrecognized value as a problem.
 
 **Why appending a member doesn't break compilation but can break behavior at runtime**: a `switch` statement without a `default` arm compiles and runs fine against a new enum value it doesn't recognize — it just silently does nothing (or falls through, depending on the surrounding code), which is usually the wrong behavior for a status the caller has never seen. This is why appending is minor rather than patch: it is meant to be visible in a changelog and considered by anyone who switches exhaustively over these types, even though it cannot fail a build.
 
@@ -327,5 +420,5 @@ Before `1.0.0`, this process is not guaranteed — a **BREAKING** entry in CHANG
 
 ## How This Is Enforced
 
-- For the [Public C# API](#1-public-c-api), the approval test baseline files are the mechanical check: any unapproved diff fails `PublicApiApprovalTests`. A change to these `.approved.txt` files must be paired with a CHANGELOG.md entry (marked **BREAKING** if applicable) in the same change. This extends to the enum member-to-number mapping described in [Enums](#enums): the baseline records each member as `EnumMember <name> = <value>` (`PublicApiSurfaceFormatter.FormatType`), so a rename, a removal, or a change to a member's assigned numeric value changes that member's recorded line and is caught the same way as any other public API change — the classification (breaking vs. not) still follows the rules in [Enums](#enums), the baseline diff is only the detection signal. Because every member of all six of these enums carries an explicit numeric value (none rely on the compiler's auto-increment), what this does *not* catch is reordering an enum's declaration in source without changing any member's assigned value — since the approved-file text is sorted by member name rather than declaration order. This has no runtime effect either, since sorting/comparison over these enums (e.g. the `Bundles[]` tie-break in [Report Output](#5-report-output-json--junit-xml)) uses the numeric value, not the member's position in the source file.
+- For the [Public C# API](#1-public-c-api), the approval test baseline files are the mechanical check: any unapproved diff fails `PublicApiApprovalTests`. A change to these `.approved.txt` files must be paired with a CHANGELOG.md entry (marked **BREAKING** if applicable) in the same change. This extends to the enum member-to-number mapping described in [Enums](#enums): the baseline records each member as `EnumMember <name> = <value>` (`PublicApiSurfaceFormatter.FormatType`), so a rename, a removal, or a change to a member's assigned numeric value changes that member's recorded line and is caught the same way as any other public API change — the classification (breaking vs. not) still follows the rules in [Enums](#enums), the baseline diff is only the detection signal. Because every member of all six of these enums carries an explicit numeric value (none rely on the compiler's auto-increment), what this does *not* catch is reordering an enum's declaration in source without changing any member's assigned value — since the approved-file text is sorted by member name rather than declaration order. This has no runtime effect either, since sorting/comparison over these enums (e.g. the `Bundles[]` tie-break in [Report Output](#5-report-output-json--junit-xml)) uses the numeric value, not the member's position in the source file. The keys of the [Automation API Result JSON](#10-automation-api-result-json) are pinned by golden tests that compare the serialized key names, so a removed or renamed key fails them. The vocabulary values of `Outcome` and `RefusalReason` are `const string` fields of `AddressTellerOutcomes` and `AddressTellerRefusalReasons`, which the baseline records as `Field static const System.String <name> = "<value>"`, so a renamed or removed value is detected the same way.
 - Everything else in this document (CLI entry points, arguments, exit codes, report/snapshot formats, settings field names, menu paths, rule-authoring behavior) has no automated detection — nothing will fail CI if one of these silently changes. This document's enumeration is the only thing standing between an incidental change and a broken consumer; when changing any of the source files referenced above, check whether the change touches something listed here.

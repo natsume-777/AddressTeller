@@ -83,7 +83,7 @@ namespace AddressTeller.Editor
         /// AddressTeller パッケージのバージョンを取得する。
         /// 取得に失敗した場合はログを出力し空文字を返す（呼び出し側で握りつぶさない）。
         /// </summary>
-        private static string GetPackageVersion()
+        internal static string GetPackageVersion()
         {
             try
             {

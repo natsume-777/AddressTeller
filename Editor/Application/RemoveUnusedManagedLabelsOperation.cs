@@ -24,8 +24,9 @@ namespace AddressTeller.Editor
         {
             if (settings == null) throw new ArgumentNullException(nameof(settings));
 
-            if (!AddressTellerSettingsAsset.EnsureLoaded().Success)
-                return new RemoveUnusedManagedLabelsPlan(null, string.Empty, settingsLoadFailed: true);
+            var gate = AddressTellerSettingsAsset.EnsureLoaded();
+            if (!gate.Success)
+                return new RemoveUnusedManagedLabelsPlan(null, string.Empty, settingsLoadFailed: true, gateFailure: SettingsGateFailure.From(gate));
 
             var unused = UnusedManagedLabelCleaner.FindUnused(settings);
 
@@ -61,8 +62,9 @@ namespace AddressTeller.Editor
     /// <summary>Remove Unused Managed Labels の Plan。削除するラベル定義（Ordinal 順）と指紋を持つ。</summary>
     internal sealed class RemoveUnusedManagedLabelsPlan
     {
-        internal RemoveUnusedManagedLabelsPlan(IReadOnlyList<string> labels, string fingerprint, bool settingsLoadFailed = false)
+        internal RemoveUnusedManagedLabelsPlan(IReadOnlyList<string> labels, string fingerprint, bool settingsLoadFailed = false, SettingsGateFailure gateFailure = null)
         {
+            GateFailure = gateFailure;
             Labels = labels ?? Array.Empty<string>();
             Fingerprint = fingerprint ?? string.Empty;
             SettingsLoadFailed = settingsLoadFailed;
@@ -70,6 +72,9 @@ namespace AddressTeller.Editor
 
         /// <summary>Plan の時点で設定ファイルを読み込めなかった（何も評価していない）。</summary>
         public bool SettingsLoadFailed { get; }
+
+        /// <summary>設定ゲートの失敗の内訳（設定ファイルか台帳か）。<see cref="SettingsLoadFailed"/> でなければ null。</summary>
+        public SettingsGateFailure GateFailure { get; }
 
         /// <summary>削除するラベル定義（Ordinal 順）。</summary>
         public IReadOnlyList<string> Labels { get; }

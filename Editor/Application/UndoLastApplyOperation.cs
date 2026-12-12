@@ -31,8 +31,9 @@ namespace AddressTeller.Editor
         {
             if (settings == null) throw new ArgumentNullException(nameof(settings));
 
-            if (!AddressTellerSettingsAsset.EnsureLoaded().Success)
-                return UndoLastApplyPlan.Stopped(UndoLastApplyPlanState.SettingsLoadFailed);
+            var gate = AddressTellerSettingsAsset.EnsureLoaded();
+            if (!gate.Success)
+                return UndoLastApplyPlan.Stopped(UndoLastApplyPlanState.SettingsLoadFailed, gateFailure: SettingsGateFailure.From(gate));
 
             // 同一 guid が2つ以上のグループにまたがって存在する状態のまま Diff/RestoreExactWithRemoval まで
             // 進めると、settings.FindAssetEntry の先勝ちで片方だけに作用してしまう（Diff 自体は重複耐性化済みだが、
@@ -73,11 +74,14 @@ namespace AddressTeller.Editor
             var lines = PlanFingerprint.DiffLines(diff, null);
             lines.AddRange(removable.Select(e => PlanFingerprint.Line("Remove", e.Guid)));
             var groupsByName = AddressTellerSnapshotService.BuildGroupsByName(settings, new HashSet<string>(), null);
+            var skippedEntries = new List<RestoreSkippedEntry>();
             foreach (var entry in diff.Added.Concat(diff.Changed.Select(c => c.After)))
             {
                 var classification = AddressTellerSnapshotService.ClassifyRestoreEntry(entry, groupsByName);
-                if (classification.SkipIssue != null)
-                    lines.Add(PlanFingerprint.Line("Skip", classification.Reason.ToString(), entry?.Guid, entry?.GroupName));
+                if (classification.SkipIssue == null) continue;
+
+                lines.Add(PlanFingerprint.Line("Skip", classification.Reason.ToString(), entry?.Guid, entry?.GroupName));
+                skippedEntries.Add(new RestoreSkippedEntry(entry?.Guid, entry?.GroupName, classification.Reason, classification.SkipIssue));
             }
             // ルール構成エラーは、メッセージの文面ではなく、影響する所有グループ（消す対象の判定）と失敗件数で表す。
             lines.AddRange(ownedGroups.Select(g => PlanFingerprint.Line("OwnedGroup", g)));
@@ -90,7 +94,7 @@ namespace AddressTeller.Editor
 
             return new UndoLastApplyPlan(
                 UndoLastApplyPlanState.Ready, path, snapshot, diff, removable, keptCount,
-                skippedAdded, skippedChanged, configureFailures, fingerprint);
+                skippedAdded, skippedChanged, configureFailures, fingerprint, skipped: skippedEntries);
         }
 
         /// <summary>
@@ -157,8 +161,9 @@ namespace AddressTeller.Editor
             string snapshotPath = null,
             AddressTellerSnapshot snapshot = null,
             string loadError = null,
-            IReadOnlyList<ValidationResult> duplicateDetails = null)
-            => new UndoLastApplyPlan(state, snapshotPath, snapshot, null, null, 0, 0, 0, null, string.Empty, loadError, duplicateDetails);
+            IReadOnlyList<ValidationResult> duplicateDetails = null,
+            SettingsGateFailure gateFailure = null)
+            => new UndoLastApplyPlan(state, snapshotPath, snapshot, null, null, 0, 0, 0, null, string.Empty, loadError, duplicateDetails, gateFailure: gateFailure);
 
         internal UndoLastApplyPlan(
             UndoLastApplyPlanState state,
@@ -172,8 +177,11 @@ namespace AddressTeller.Editor
             IReadOnlyList<string> configureFailures,
             string fingerprint,
             string loadError = null,
-            IReadOnlyList<ValidationResult> duplicateDetails = null)
+            IReadOnlyList<ValidationResult> duplicateDetails = null,
+            IReadOnlyList<RestoreSkippedEntry> skipped = null,
+            SettingsGateFailure gateFailure = null)
         {
+            GateFailure = gateFailure;
             State = state;
             SnapshotPath = snapshotPath;
             Snapshot = snapshot;
@@ -186,9 +194,13 @@ namespace AddressTeller.Editor
             Fingerprint = fingerprint ?? string.Empty;
             LoadError = loadError;
             DuplicateDetails = duplicateDetails ?? Array.Empty<ValidationResult>();
+            Skipped = skipped ?? Array.Empty<RestoreSkippedEntry>();
         }
 
         public UndoLastApplyPlanState State { get; }
+
+        /// <summary>設定ゲートの失敗の内訳（設定ファイルか台帳か）。<see cref="UndoLastApplyPlanState.SettingsLoadFailed"/> でなければ null。</summary>
+        public SettingsGateFailure GateFailure { get; }
 
         /// <summary>解決した最新の Auto スナップショットの絶対パス。見つからなかったときは null。</summary>
         public string SnapshotPath { get; }
@@ -222,6 +234,12 @@ namespace AddressTeller.Editor
 
         /// <summary>差分の Changed のうち、Restore がスキップするエントリの数。</summary>
         public int SkippedChangedCount { get; }
+
+        /// <summary>
+        /// Restore がスキップするエントリ（差分の Added と Changed の戻し先のうち、理由つき）。
+        /// <see cref="SkippedAddedCount"/> と <see cref="SkippedChangedCount"/> の合計と同じ件数。
+        /// </summary>
+        public IReadOnlyList<RestoreSkippedEntry> Skipped { get; }
 
         /// <summary>ルールの Configure() の失敗メッセージ。1件でもあれば所有権判定が不完全な可能性がある。</summary>
         public IReadOnlyList<string> ConfigureFailures { get; }

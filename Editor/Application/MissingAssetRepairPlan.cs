@@ -12,8 +12,8 @@ namespace AddressTeller.Editor
     internal sealed class MissingAssetRepairPlan : IReadOnlyList<MissingAssetEntry>
     {
         /// <summary>設定ファイルを読み込めず評価できなかった Plan。対象は空、指紋は空文字。</summary>
-        internal static MissingAssetRepairPlan ForSettingsLoadFailed(UnresolvedPackageCheck packageCheck)
-            => new MissingAssetRepairPlan(null, 0, packageCheck, null, string.Empty, settingsLoadFailed: true);
+        internal static MissingAssetRepairPlan ForSettingsLoadFailed(UnresolvedPackageCheck packageCheck, SettingsGateFailure gateFailure = null)
+            => new MissingAssetRepairPlan(null, 0, packageCheck, null, string.Empty, settingsLoadFailed: true, gateFailure: gateFailure);
 
         /// <summary>同一 GUID が複数グループにあり、評価（Scan）を止めた Plan。対象は空、指紋は空文字。</summary>
         internal static MissingAssetRepairPlan ForDuplicates(UnresolvedPackageCheck packageCheck, IReadOnlyList<ValidationResult> duplicates)
@@ -25,8 +25,10 @@ namespace AddressTeller.Editor
             UnresolvedPackageCheck packageCheck,
             IReadOnlyList<ValidationResult> duplicateDetails,
             string fingerprint,
-            bool settingsLoadFailed = false)
+            bool settingsLoadFailed = false,
+            SettingsGateFailure gateFailure = null)
         {
+            GateFailure = gateFailure;
             Targets = targets ?? Array.Empty<MissingAssetEntry>();
             PendingImportCount = pendingImportCount;
             PackageCheck = packageCheck ?? UnresolvedPackageCheck.Failed("The package check was not run.");
@@ -37,6 +39,9 @@ namespace AddressTeller.Editor
 
         /// <summary>Plan の時点で設定ファイルを読み込めなかった（何も評価していない）。</summary>
         public bool SettingsLoadFailed { get; }
+
+        /// <summary>設定ゲートの失敗の内訳（設定ファイルか台帳か）。<see cref="SettingsLoadFailed"/> でなければ null。</summary>
+        public SettingsGateFailure GateFailure { get; }
 
         /// <summary>同一 GUID が複数グループにあるため止めたときの重複の詳細。それ以外は空。</summary>
         public IReadOnlyList<ValidationResult> DuplicateDetails { get; }

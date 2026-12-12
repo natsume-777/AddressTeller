@@ -29,8 +29,9 @@ namespace AddressTeller.Editor
         {
             if (settings == null) throw new ArgumentNullException(nameof(settings));
 
-            if (!AddressTellerSettingsAsset.EnsureLoaded().Success)
-                return SnapshotSavePlan.ForSettingsLoadFailed();
+            var gate = AddressTellerSettingsAsset.EnsureLoaded();
+            if (!gate.Success)
+                return SnapshotSavePlan.ForSettingsLoadFailed(SettingsGateFailure.From(gate));
 
             // 同一 guid が複数グループにあるまま保存すると、LoadFromFile が拒否する（Restore にも Undo にも使えない）
             // ファイルができてしまう。
@@ -126,8 +127,8 @@ namespace AddressTeller.Editor
     /// <summary>Save Snapshot の Plan。保存するスナップショットと指紋を持つ。</summary>
     internal sealed class SnapshotSavePlan
     {
-        internal static SnapshotSavePlan ForSettingsLoadFailed()
-            => new SnapshotSavePlan(null, string.Empty, settingsLoadFailed: true);
+        internal static SnapshotSavePlan ForSettingsLoadFailed(SettingsGateFailure gateFailure = null)
+            => new SnapshotSavePlan(null, string.Empty, settingsLoadFailed: true, gateFailure: gateFailure);
 
         internal static SnapshotSavePlan ForDuplicates(IReadOnlyList<ValidationResult> duplicates)
             => new SnapshotSavePlan(null, string.Empty, duplicateDetails: duplicates);
@@ -136,8 +137,10 @@ namespace AddressTeller.Editor
             AddressTellerSnapshot snapshot,
             string fingerprint,
             bool settingsLoadFailed = false,
-            IReadOnlyList<ValidationResult> duplicateDetails = null)
+            IReadOnlyList<ValidationResult> duplicateDetails = null,
+            SettingsGateFailure gateFailure = null)
         {
+            GateFailure = gateFailure;
             Snapshot = snapshot;
             Fingerprint = fingerprint;
             SettingsLoadFailed = settingsLoadFailed;
@@ -146,6 +149,9 @@ namespace AddressTeller.Editor
 
         /// <summary>Plan の時点で設定ファイルを読み込めなかった（何も取っていない）。</summary>
         public bool SettingsLoadFailed { get; }
+
+        /// <summary>設定ゲートの失敗の内訳（設定ファイルか台帳か）。<see cref="SettingsLoadFailed"/> でなければ null。</summary>
+        public SettingsGateFailure GateFailure { get; }
 
         /// <summary>同一アセットが複数グループにあるため止めたときの重複の詳細。それ以外は空。</summary>
         public IReadOnlyList<ValidationResult> DuplicateDetails { get; }

@@ -29,8 +29,9 @@ namespace AddressTeller.Editor
             if (settings == null) throw new ArgumentNullException(nameof(settings));
             if (snapshotPath == null) throw new ArgumentNullException(nameof(snapshotPath));
 
-            if (!AddressTellerSettingsAsset.EnsureLoaded().Success)
-                return SnapshotRestorePlan.ForSettingsLoadFailed(snapshotPath, mode);
+            var gate = AddressTellerSettingsAsset.EnsureLoaded();
+            if (!gate.Success)
+                return SnapshotRestorePlan.ForSettingsLoadFailed(snapshotPath, mode, SettingsGateFailure.From(gate));
 
             // 同一 guid が2つ以上のグループにまたがって存在する状態のまま Restore まで進めると、
             // settings.FindAssetEntry の先勝ちで片方だけに作用してしまう。Plan の段階で止める。
@@ -198,8 +199,8 @@ namespace AddressTeller.Editor
     /// </summary>
     internal sealed class SnapshotRestorePlan
     {
-        internal static SnapshotRestorePlan ForSettingsLoadFailed(string snapshotPath, SnapshotRestoreMode mode)
-            => new SnapshotRestorePlan(snapshotPath, mode, null, null, null, null, null, string.Empty, settingsLoadFailed: true);
+        internal static SnapshotRestorePlan ForSettingsLoadFailed(string snapshotPath, SnapshotRestoreMode mode, SettingsGateFailure gateFailure = null)
+            => new SnapshotRestorePlan(snapshotPath, mode, null, null, null, null, null, string.Empty, settingsLoadFailed: true, gateFailure: gateFailure);
 
         internal static SnapshotRestorePlan ForDuplicates(string snapshotPath, SnapshotRestoreMode mode, IReadOnlyList<ValidationResult> duplicates)
             => new SnapshotRestorePlan(snapshotPath, mode, null, null, null, null, null, string.Empty, duplicateDetails: duplicates);
@@ -218,8 +219,10 @@ namespace AddressTeller.Editor
             string fingerprint,
             bool settingsLoadFailed = false,
             IReadOnlyList<ValidationResult> duplicateDetails = null,
-            string loadError = null)
+            string loadError = null,
+            SettingsGateFailure gateFailure = null)
         {
+            GateFailure = gateFailure;
             SnapshotPath = snapshotPath;
             Mode = mode;
             Snapshot = snapshot;
@@ -240,6 +243,9 @@ namespace AddressTeller.Editor
 
         /// <summary>Plan の時点で設定ファイルを読み込めなかった（何も評価していない）。</summary>
         public bool SettingsLoadFailed { get; }
+
+        /// <summary>設定ゲートの失敗の内訳（設定ファイルか台帳か）。<see cref="SettingsLoadFailed"/> でなければ null。</summary>
+        public SettingsGateFailure GateFailure { get; }
 
         /// <summary>同一アセットが複数グループにあるため止めたときの重複の詳細。それ以外は空。</summary>
         public IReadOnlyList<ValidationResult> DuplicateDetails { get; }
