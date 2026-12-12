@@ -47,7 +47,7 @@ rules.GroupDefault()
     .Address(ctx => ctx.FileNameWithoutExtension);
 ```
 
-- DefaultGroup is resolved from `AddressableAssetSettings.DefaultGroup` at evaluation time, so **it follows DefaultGroup renames automatically** (no need to hard-code the group name).
+- DefaultGroup is resolved at evaluation time with the same selection as `AddressableAssetSettings.DefaultGroup`, so **it follows DefaultGroup renames automatically** (no need to hard-code the group name). No group is created for this; if there is no writable group, the asset is reported as `DefaultGroupUnavailable`.
 - If `Group("actual name")` and `GroupDefault()` resolve to the same physical group, conflict detection still applies as usual.
 
 ## AnyGroup

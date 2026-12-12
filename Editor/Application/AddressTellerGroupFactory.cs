@@ -11,7 +11,7 @@ namespace AddressTeller.Editor
     {
         /// <summary>
         /// 指定した名前のグループを取得する。存在しなければ DefaultGroup のスキーマ構成を
-        /// 複製して新規作成する。DefaultGroup が取得できない、または作成中に例外が発生した
+        /// 複製して新規作成する。DefaultGroup が解決できない（書き込み可能なグループが無い）、または作成中に例外が発生した
         /// 場合は false を返す（書き込みは行われない）。
         /// </summary>
         /// <param name="settings">対象の AddressableAssetSettings。</param>
@@ -31,11 +31,10 @@ namespace AddressTeller.Editor
                 return true;
             }
 
-            var defaultGroup = settings.DefaultGroup;
+            var defaultGroup = DefaultGroupResolver.Resolve(settings);
             if (defaultGroup == null)
             {
-                // AddressableAssetSettings.DefaultGroup は通常 null を返さない（未設定時は自動生成される）。
-                // ここに到達するのは将来の Addressables 挙動変更や異常系に備えた防御コード。
+                // 書き込み可能なグループが 1 つも無いとコピー元が無い（DefaultGroup の自動作成には頼らない）。
                 failureReason = "DefaultGroup is not available.";
                 Debug.LogWarning($"[AddressTeller] Cannot auto-create group '{groupName}': {failureReason}");
                 group = null;

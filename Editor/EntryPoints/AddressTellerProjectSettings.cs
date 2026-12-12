@@ -559,7 +559,7 @@ namespace AddressTeller.Editor
         /// <paramref name="settings"/> から実際の DefaultGroup 名へ解決した上で（BuildSetup と同じロジック）
         /// 所有グループに含める——DefaultGroup が解決できる限り GroupDefault() は実グループを所有・削除可能に
         /// するため、この一覧がそれを反映しないと利用者に誤った「削除されうる範囲」を伝えてしまう。
-        /// settings が null、または DefaultGroup の取得に失敗した場合のみ、BuildSetup の
+        /// settings が null、または DefaultGroup を解決できない（書き込み可能なグループが無い）場合のみ、BuildSetup の
         /// DefaultGroupUnavailable 相当としてセンチネル由来のエントリを除外する。表示順序は決定的にするため
         /// Ordinal でソートする。
         /// </summary>
@@ -574,16 +574,8 @@ namespace AddressTeller.Editor
             string resolvedDefaultGroupName = null;
             if (usesDefaultGroupSentinel && settings != null)
             {
-                // settings.DefaultGroup は通常 null を返さず未設定時は自動作成するが、その自動作成自体が
-                // 失敗する異常系に備えて BuildSetup と同様に try/catch する。
-                try
-                {
-                    resolvedDefaultGroupName = settings.DefaultGroup?.Name;
-                }
-                catch (Exception ex)
-                {
-                    Debug.LogWarning($"[AddressTeller] Failed to retrieve AddressableAssetSettings.DefaultGroup: {ex.Message}.");
-                }
+                // BuildSetup と同じく、副作用のない解決関数を使う（設定画面の描画でグループを作らない）。
+                resolvedDefaultGroupName = DefaultGroupResolver.Resolve(settings)?.Name;
             }
 
             var groups = new HashSet<string>();

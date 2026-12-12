@@ -158,9 +158,9 @@ namespace AddressTeller.Editor
     {
         /// <summary>
         /// ループ外で1回だけ構築するセットアップ情報をまとめて返す。
-        /// GroupDefault() を使うルールがある場合のみ settings.DefaultGroup を1回取得し、
+        /// GroupDefault() を使うルールがある場合のみ <see cref="DefaultGroupResolver.Resolve"/> で DefaultGroup を1回解決し、
         /// そのグループ名へ正規化する（センチネル文字列はここで解消する。以降は実名のみを扱う）。
-        /// DefaultGroup が取得できない場合は該当エントリのグループ名をセンチネルのまま残し、
+        /// DefaultGroup が解決できない（書き込み可能なグループが無い）場合は該当エントリのグループ名をセンチネルのまま残し、
         /// <see cref="EvaluationSetup.DefaultGroupUnavailable"/> を true にする
         /// （AddressTellerApplier.Validate がセンチネルを検出して <see cref="ValidationStatus.DefaultGroupUnavailable"/> を返す）。
         /// 同様に、ルールが宣言したフォルダ（GUID 宣言の解決を含む）もここで1回だけ検査し、結果を
@@ -184,17 +184,9 @@ namespace AddressTeller.Editor
             // センチネルを使うルールが1件もなければ DefaultGroup を取得しない（不要な Addressables アクセスを避ける）。
             if (entries.Any(e => e.GroupName == AddressRuleBuilderImpl.DefaultGroupSentinel))
             {
-                // settings.DefaultGroup は通常 null を返さず未設定時は自動作成するが、
-                // その自動作成自体が失敗する異常系（CreateGroup の例外等）に備えて try/catch する。
-                AddressableAssetGroup defaultGroup = null;
-                try
-                {
-                    defaultGroup = settings.DefaultGroup;
-                }
-                catch (Exception ex)
-                {
-                    Debug.LogWarning($"[AddressTeller] Failed to retrieve AddressableAssetSettings.DefaultGroup: {ex.Message}. Rules using GroupDefault() will be skipped.");
-                }
+                // settings.DefaultGroup はグループの自動作成と m_DefaultGroup の書き換えを伴うため使わず、
+                // 同じ選び方を副作用なしで行う。書き込み可能なグループが 1 つも無ければ null（GroupDefault() のルールはスキップする）。
+                var defaultGroup = DefaultGroupResolver.Resolve(settings);
 
                 if (defaultGroup != null)
                 {
@@ -207,7 +199,7 @@ namespace AddressTeller.Editor
                 else
                 {
                     defaultGroupUnavailable = true;
-                    Debug.LogWarning("[AddressTeller] AddressableAssetSettings.DefaultGroup could not be retrieved. Rules using GroupDefault() will be skipped.");
+                    Debug.LogWarning("[AddressTeller] The default group could not be resolved because there is no writable Addressables group. Rules using GroupDefault() will be skipped.");
                 }
             }
 
