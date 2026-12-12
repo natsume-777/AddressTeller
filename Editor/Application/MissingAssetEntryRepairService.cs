@@ -7,8 +7,8 @@ namespace AddressTeller.Editor
 {
     /// <summary>
     /// アセットが存在しなくなったエントリを取り除く修復の安全手順をまとめたサービス。<see cref="Plan"/> は何も書かずに
-    /// 重複 GUID の検出 → 列挙 → 未解決パッケージの照合を行い、<see cref="Execute"/> は Plan を作り直して、確認 → スナップショット → 削除を行う。
-    /// ダイアログには依存せず、確認は関数で注入する。ログは出力しない（削除ごとの Warning などは呼び出し側が結果から出す）。
+    /// 重複 GUID の検出 → 列挙 → 未解決パッケージの照合を行い、<see cref="Execute"/> は渡された Plan を、スナップショット → 削除の順でそのまま実行する。
+    /// ダイアログには依存せず、確認は呼び出し側が Plan と Execute の間で行う。ログは出力しない（削除ごとの Warning などは呼び出し側が結果から出す）。
     /// </summary>
     internal static class MissingAssetEntryRepairService
     {
@@ -72,35 +72,28 @@ namespace AddressTeller.Editor
         }
 
         /// <summary>
-        /// 修復を実行する。内部で <see cref="Plan"/> を作り直し、<paramref name="confirm"/> には Plan が渡される
-        /// （Plan は <see cref="MissingAssetRepairPlan.Targets"/> を一覧としても読める）。false を返すと何も削除せず
-        /// <see cref="MissingAssetRepairOutcome.Cancelled"/> を返す。設定ゲートはログ付きで、Plan より前に置く。
+        /// 渡された <paramref name="plan"/> の <see cref="MissingAssetRepairPlan.Targets"/> を削除する。Plan は作り直さず、照合もしない。
+        /// 再検査するのは設定ゲート（ログ付き）と、書く直前の重複 GUID だけ。確認は呼び出し側が Execute の前に済ませる。
         /// </summary>
         /// <remarks>
-        /// 他の操作と違い、呼び出し側の Plan を受け取らず、この中で Plan を作り直す（照合は呼び出し側の責務ではなくここで完結する）。
+        /// 前の呼び出しで得た Plan を実行するときは、呼び出し側が Plan を作り直して Fingerprint を照合し、作り直した Plan を渡す。
         /// 事前の <c>AssetDatabase.Refresh()</c> はしない（<see cref="Plan"/> の remarks を参照）。ただし削除前のスナップショット保存で、
         /// SnapshotFolder が Assets 配下なら <see cref="SnapshotFileHelper.RefreshIfInsideAssets"/> が Refresh を呼ぶ。
+        /// Plan の作成後に対象のアセットが戻っていても、削除の直前に Remover が 1 件ずつ再判定して残す。
         /// </remarks>
-        /// <param name="packageCheck">
-        /// 解決されていないパッケージの照合結果。null なら <see cref="UnresolvedPackageChecker.Find"/> で調べる。結果にそのまま載る。
-        /// </param>
-        public static MissingAssetRepairResult Execute(
-            AddressableAssetSettings settings,
-            Func<MissingAssetRepairPlan, bool> confirm,
-            UnresolvedPackageCheck packageCheck = null)
+        public static MissingAssetRepairResult Execute(AddressableAssetSettings settings, MissingAssetRepairPlan plan)
         {
             if (settings == null) throw new ArgumentNullException(nameof(settings));
-            if (confirm == null) throw new ArgumentNullException(nameof(confirm));
+            if (plan == null) throw new ArgumentNullException(nameof(plan));
 
             // Plan のゲートはログを出さない。ここでログ付きのゲートを通しておけば、失敗時のログは1回だけになる。
             if (!AddressTellerSettings.EnsureLoaded().Success)
             {
                 return new MissingAssetRepairResult(
                     MissingAssetRepairOutcome.SettingsLoadFailed,
-                    packageCheck: packageCheck);
+                    packageCheck: plan.PackageCheck);
             }
 
-            var plan = Plan(settings, packageCheck);
             if (plan.SettingsLoadFailed)
             {
                 return new MissingAssetRepairResult(
@@ -117,19 +110,23 @@ namespace AddressTeller.Editor
                     packageCheck: plan.PackageCheck);
             }
 
+            // Plan の作成後に重複 GUID ができていないかを、書く直前に再確認する
+            // （重複を含む状態ではスナップショットが読み込めなくなるため、書かずに止める）。
+            var currentDuplicates = DuplicateAssetEntryDetector.Detect(settings);
+            if (currentDuplicates.Count > 0)
+            {
+                return new MissingAssetRepairResult(
+                    MissingAssetRepairOutcome.AbortedDuplicateGuid,
+                    errorMessage: "The same asset has an entry in two or more Addressables groups at once.",
+                    duplicateDetails: currentDuplicates,
+                    packageCheck: plan.PackageCheck);
+            }
+
             var targets = plan.Targets;
             if (targets.Count == 0)
             {
                 return new MissingAssetRepairResult(
                     MissingAssetRepairOutcome.NothingToRemove,
-                    pendingImportCount: plan.PendingImportCount,
-                    packageCheck: plan.PackageCheck);
-            }
-
-            if (!confirm(plan))
-            {
-                return new MissingAssetRepairResult(
-                    MissingAssetRepairOutcome.Cancelled,
                     pendingImportCount: plan.PendingImportCount,
                     packageCheck: plan.PackageCheck);
             }

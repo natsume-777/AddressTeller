@@ -16,9 +16,6 @@ namespace AddressTeller.Editor
         /// </summary>
         NothingToRemove = 1,
 
-        /// <summary>確認で中止された（何も削除していない）。</summary>
-        Cancelled = 2,
-
         /// <summary>同一 GUID が複数グループに存在するため中止した（何も削除していない）。</summary>
         AbortedDuplicateGuid = 3,
 

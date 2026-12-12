@@ -460,29 +460,28 @@ namespace AddressTeller.Editor.Tests
         // MissingAssetEntryRepairService.Execute: Outcome ごと
         // ---------------------------------------------------------------------------------
 
+        private MissingAssetRepairPlan MakePlan() => MissingAssetEntryRepairService.Plan(_settings);
+
         [Test]
         public void Execute_NullArguments_Throw()
         {
-            Assert.Throws<ArgumentNullException>(() => MissingAssetEntryRepairService.Execute(null, Confirm(true)));
+            Assert.Throws<ArgumentNullException>(() => MissingAssetEntryRepairService.Execute(null, MakePlan()));
             Assert.Throws<ArgumentNullException>(() => MissingAssetEntryRepairService.Execute(_settings, null));
         }
 
         [Test]
-        public void Execute_ConfirmedWithMissingEntries_ReturnsRemoved_WithSnapshotSavedBeforeRemoval()
+        public void Execute_WithMissingEntries_ReturnsRemoved_WithSnapshotSavedBeforeRemoval()
         {
             _settings.CreateOrMoveEntry(MissingGuidB, _otherGroup).SetAddress("B");
             _settings.CreateOrMoveEntry(MissingGuidA, _group).SetAddress("Gone");
             _settings.FindAssetEntry(MissingGuidA).SetLabel("tag", true);
-            var received = new List<IReadOnlyList<MissingAssetEntry>>();
 
-            var result = MissingAssetEntryRepairService.Execute(_settings, Confirm(true, received));
+            var result = MissingAssetEntryRepairService.Execute(_settings, MakePlan());
 
             Assert.AreEqual(MissingAssetRepairOutcome.Removed, result.Outcome);
             Assert.AreEqual(new[] { MissingGuidA, MissingGuidB }, result.Removed.Select(e => e.Guid).ToArray(), "GroupName、Guid の順。");
             Assert.IsEmpty(result.SkippedRestored);
             Assert.IsNull(result.ErrorMessage);
-            Assert.AreEqual(1, received.Count, "確認は1回だけ。");
-            Assert.AreEqual(new[] { MissingGuidA, MissingGuidB }, received[0].Select(e => e.Guid).ToArray(), "確認には列挙した対象が同じ順で渡る。");
 
             Assert.IsNotNull(result.SnapshotPath);
             Assert.IsTrue(File.Exists(result.SnapshotPath));
@@ -499,16 +498,14 @@ namespace AddressTeller.Editor.Tests
         }
 
         [Test]
-        public void Execute_NothingMissing_ReturnsNothingToRemove_WithoutAskingOrSnapshot()
+        public void Execute_NothingMissing_ReturnsNothingToRemove_WithoutSnapshot()
         {
             CreatePrefab(StubFolder + "/Existing.prefab");
             _settings.CreateOrMoveEntry(Guid(StubFolder + "/Existing.prefab"), _group).SetAddress("Existing");
-            var received = new List<IReadOnlyList<MissingAssetEntry>>();
 
-            var result = MissingAssetEntryRepairService.Execute(_settings, Confirm(true, received));
+            var result = MissingAssetEntryRepairService.Execute(_settings, MakePlan());
 
             Assert.AreEqual(MissingAssetRepairOutcome.NothingToRemove, result.Outcome);
-            Assert.IsEmpty(received, "対象が 0 件なら確認を出さない。");
             Assert.IsNull(result.SnapshotPath);
             Assert.IsNull(result.ErrorMessage);
             Assert.IsEmpty(ClearSnapshotFiles());
@@ -518,21 +515,7 @@ namespace AddressTeller.Editor.Tests
         public void Execute_EmptySettings_ReturnsNothingToRemove()
         {
             Assert.AreEqual(MissingAssetRepairOutcome.NothingToRemove,
-                MissingAssetEntryRepairService.Execute(_settings, Confirm(true)).Outcome);
-        }
-
-        [Test]
-        public void Execute_ConfirmReturnsFalse_ReturnsCancelled_ChangesNothingAndWritesNoSnapshot()
-        {
-            _settings.CreateOrMoveEntry(MissingGuidA, _group).SetAddress("A");
-
-            var result = MissingAssetEntryRepairService.Execute(_settings, Confirm(false));
-
-            Assert.AreEqual(MissingAssetRepairOutcome.Cancelled, result.Outcome);
-            Assert.IsEmpty(result.Removed);
-            Assert.IsNull(result.SnapshotPath);
-            Assert.IsNotNull(_settings.FindAssetEntry(MissingGuidA));
-            Assert.IsEmpty(ClearSnapshotFiles(), "キャンセル時はスナップショットも作らない。");
+                MissingAssetEntryRepairService.Execute(_settings, MakePlan()).Outcome);
         }
 
         [Test]
@@ -542,20 +525,102 @@ namespace AddressTeller.Editor.Tests
             _settings.CreateOrMoveEntry(MissingGuidC, _group).SetAddress("AddressA");
             DuplicateAssetEntryTestInjector.InjectDuplicateEntry(_otherGroup, MissingGuidC, "AddressB");
             _settings.CreateOrMoveEntry(MissingGuidA, _group).SetAddress("A");
-            var received = new List<IReadOnlyList<MissingAssetEntry>>();
 
             // サービス自体はログを出さない（LogAssert を置かないので、出力があればテストが落ちる）。
-            var result = MissingAssetEntryRepairService.Execute(_settings, Confirm(true, received));
+            var result = MissingAssetEntryRepairService.Execute(_settings, MakePlan());
 
             Assert.AreEqual(MissingAssetRepairOutcome.AbortedDuplicateGuid, result.Outcome);
             Assert.IsNotEmpty(result.ErrorMessage);
             Assert.AreEqual(1, result.DuplicateDetails.Count);
             StringAssert.Contains(MissingGuidC, result.DuplicateDetails[0].Message);
             Assert.IsNull(result.SnapshotPath);
-            Assert.IsEmpty(received, "中止時は確認も出さない。");
             Assert.IsNotNull(_settings.FindAssetEntry(MissingGuidA), "重複とは無関係な Missing エントリも含め、何も削除しない。");
             Assert.IsNotNull(_settings.FindAssetEntry(MissingGuidC));
             Assert.IsEmpty(ClearSnapshotFiles());
+        }
+
+        [Test]
+        public void Execute_DuplicateGuidCreatedAfterPlan_ReturnsAbortedDuplicateGuid_WithoutRemovingOrSnapshot()
+        {
+            _settings.CreateOrMoveEntry(MissingGuidA, _group).SetAddress("A");
+            _settings.CreateOrMoveEntry(MissingGuidC, _group).SetAddress("AddressA");
+            var plan = MakePlan();
+            Assert.AreEqual(0, plan.DuplicateDetails.Count, "前提: Plan の時点では重複が無い。");
+            Assert.AreEqual(2, plan.Targets.Count, "前提: Plan の対象は 2 件。");
+
+            DuplicateAssetEntryTestInjector.InjectDuplicateEntry(_otherGroup, MissingGuidC, "AddressB");
+
+            var result = MissingAssetEntryRepairService.Execute(_settings, plan);
+
+            Assert.AreEqual(MissingAssetRepairOutcome.AbortedDuplicateGuid, result.Outcome);
+            Assert.AreEqual(1, result.DuplicateDetails.Count);
+            StringAssert.Contains(MissingGuidC, result.DuplicateDetails[0].Message);
+            Assert.IsNull(result.SnapshotPath);
+            Assert.IsNotNull(_settings.FindAssetEntry(MissingGuidA), "何も削除しない。");
+            Assert.IsNotNull(_settings.FindAssetEntry(MissingGuidC));
+            Assert.IsEmpty(ClearSnapshotFiles(), "Clear スナップショットも作らない。");
+        }
+
+        [Test]
+        public void Execute_PlanStoppedByDuplicates_WritesNothing()
+        {
+            // 重複で止まった Plan を渡しても、Execute は何も書かない（Plan の停止状態を尊重する）。
+            _settings.CreateOrMoveEntry(MissingGuidC, _group).SetAddress("AddressA");
+            DuplicateAssetEntryTestInjector.InjectDuplicateEntry(_otherGroup, MissingGuidC, "AddressB");
+            _settings.CreateOrMoveEntry(MissingGuidA, _group).SetAddress("A");
+            var plan = MakePlan();
+            Assert.Greater(plan.DuplicateDetails.Count, 0, "前提: Plan が重複で止まっている。");
+
+            var result = MissingAssetEntryRepairService.Execute(_settings, plan);
+
+            Assert.AreEqual(MissingAssetRepairOutcome.AbortedDuplicateGuid, result.Outcome);
+            Assert.IsNotNull(_settings.FindAssetEntry(MissingGuidA));
+            Assert.IsEmpty(ClearSnapshotFiles());
+        }
+
+        [Test]
+        public void Execute_PlanStoppedBySettingsLoadFailure_WritesNothing()
+        {
+            // 設定ファイルを読み込めず止まった Plan は、Execute に渡しても何も書かない。
+            _settings.CreateOrMoveEntry(MissingGuidA, _group).SetAddress("A");
+            var plan = MissingAssetRepairPlan.ForSettingsLoadFailed(null);
+
+            var result = MissingAssetEntryRepairService.Execute(_settings, plan);
+
+            Assert.AreEqual(MissingAssetRepairOutcome.SettingsLoadFailed, result.Outcome);
+            Assert.IsNotNull(_settings.FindAssetEntry(MissingGuidA));
+            Assert.IsEmpty(ClearSnapshotFiles());
+        }
+
+        [Test]
+        public void Execute_EntryBecameMissingAfterPlan_RemovesOnlyPlanTargets()
+        {
+            // Execute は Plan を作り直さない。Plan の後に Missing になった分は消さない。
+            _settings.CreateOrMoveEntry(MissingGuidA, _group).SetAddress("A");
+            var plan = MakePlan();
+            _settings.CreateOrMoveEntry(MissingGuidB, _group).SetAddress("B");
+
+            var result = MissingAssetEntryRepairService.Execute(_settings, plan);
+
+            Assert.AreEqual(MissingAssetRepairOutcome.Removed, result.Outcome);
+            Assert.AreEqual(new[] { MissingGuidA }, result.Removed.Select(e => e.Guid).ToArray());
+            Assert.IsNull(_settings.FindAssetEntry(MissingGuidA));
+            Assert.IsNotNull(_settings.FindAssetEntry(MissingGuidB), "Plan に無かったエントリは消さない。");
+        }
+
+        [Test]
+        public void Execute_AssetCameBackAfterPlan_ReturnsAllKeptBeforeRemoval_AsSkippedRestored()
+        {
+            var back = RegisterAndDeleteViaFileSystem("CameBack", _group, "CameBack");
+            var plan = MakePlan();
+            Assert.AreEqual(1, plan.Targets.Count, "前提: Plan の時点では Missing。");
+
+            back.Restore();
+            var result = MissingAssetEntryRepairService.Execute(_settings, plan);
+
+            Assert.AreEqual(MissingAssetRepairOutcome.AllKeptBeforeRemoval, result.Outcome);
+            Assert.AreEqual(new[] { back.Guid }, result.SkippedRestored.Select(e => e.Guid).ToArray());
+            Assert.IsNotNull(_settings.FindAssetEntry(back.Guid), "戻ったアセットのエントリは消さない。");
         }
 
         [Test]
@@ -567,7 +632,7 @@ namespace AddressTeller.Editor.Tests
             AddressTellerSettings.SnapshotFolder = Path.Combine(blocker, "sub");
             _settings.CreateOrMoveEntry(MissingGuidA, _group).SetAddress("Gone");
 
-            var result = MissingAssetEntryRepairService.Execute(_settings, Confirm(true));
+            var result = MissingAssetEntryRepairService.Execute(_settings, MakePlan());
 
             Assert.AreEqual(MissingAssetRepairOutcome.AbortedSnapshotFailed, result.Outcome);
             StringAssert.Contains("Failed to save the Clear snapshot", result.ErrorMessage);
@@ -577,11 +642,13 @@ namespace AddressTeller.Editor.Tests
         }
 
         [Test]
-        public void Execute_AllAssetsCameBackInsideConfirm_ReturnsAllKeptBeforeRemoval_KeepsEntries_AndKeepsSnapshot()
+        public void Execute_AllAssetsCameBackBetweenPlanAndExecute_ReturnsAllKeptBeforeRemoval_KeepsEntries_AndKeepsSnapshot()
         {
             var back = RegisterAndDeleteViaFileSystem("CameBack", _group, "CameBack");
+            var plan = MakePlan();
 
-            var result = MissingAssetEntryRepairService.Execute(_settings, Confirm(true, onConfirm: back.Restore));
+            back.Restore();
+            var result = MissingAssetEntryRepairService.Execute(_settings, plan);
 
             Assert.AreEqual(MissingAssetRepairOutcome.AllKeptBeforeRemoval, result.Outcome);
             Assert.IsEmpty(result.Removed);
@@ -593,13 +660,15 @@ namespace AddressTeller.Editor.Tests
         }
 
         [Test]
-        public void Execute_AllEntriesAlreadyDetachedInsideConfirm_ReturnsNothingToRemove_WithSnapshotPath()
+        public void Execute_AllEntriesAlreadyDetachedAfterPlan_ReturnsNothingToRemove_WithSnapshotPath()
         {
-            // 確認の間に別経路で全対象がグループから外れた場合は、削除も復活も無いので NothingToRemove。
+            // Plan の後に別経路で全対象がグループから外れた場合は、削除も復活も無いので NothingToRemove。
             var entry = _settings.CreateOrMoveEntry(MissingGuidA, _group);
             entry.SetAddress("Gone");
+            var plan = MakePlan();
 
-            var result = MissingAssetEntryRepairService.Execute(_settings, Confirm(true, onConfirm: () => _group.RemoveAssetEntry(entry)));
+            _group.RemoveAssetEntry(entry);
+            var result = MissingAssetEntryRepairService.Execute(_settings, plan);
 
             Assert.AreEqual(MissingAssetRepairOutcome.NothingToRemove, result.Outcome);
             Assert.IsEmpty(result.Removed);
@@ -608,12 +677,14 @@ namespace AddressTeller.Editor.Tests
         }
 
         [Test]
-        public void Execute_SomeAssetsCameBackInsideConfirm_ReturnsRemoved_WithTheRestoredOnesInSkippedRestored()
+        public void Execute_SomeAssetsCameBackAfterPlan_ReturnsRemoved_WithTheRestoredOnesInSkippedRestored()
         {
             var back = RegisterAndDeleteViaFileSystem("CameBack", _group, "CameBack");
             _settings.CreateOrMoveEntry(MissingGuidA, _group).SetAddress("StillGone");
+            var plan = MakePlan();
 
-            var result = MissingAssetEntryRepairService.Execute(_settings, Confirm(true, onConfirm: back.Restore));
+            back.Restore();
+            var result = MissingAssetEntryRepairService.Execute(_settings, plan);
 
             Assert.AreEqual(MissingAssetRepairOutcome.Removed, result.Outcome);
             Assert.AreEqual(new[] { MissingGuidA }, result.Removed.Select(e => e.Guid).ToArray());
@@ -630,7 +701,7 @@ namespace AddressTeller.Editor.Tests
             _settings.CreateOrMoveEntry(existingGuid, _group).SetAddress("Same");
             _settings.CreateOrMoveEntry(MissingGuidA, _otherGroup).SetAddress("Same");
 
-            var result = MissingAssetEntryRepairService.Execute(_settings, Confirm(true));
+            var result = MissingAssetEntryRepairService.Execute(_settings, MakePlan());
 
             Assert.AreEqual(new[] { MissingGuidA }, result.Removed.Select(e => e.Guid).ToArray());
             Assert.AreEqual("Same", _settings.FindAssetEntry(existingGuid)?.address, "同じアドレスでも、実在アセットのエントリは消さない。");
@@ -648,6 +719,52 @@ namespace AddressTeller.Editor.Tests
             var removed = AddressTellerMissingEntryMenu.Run(_settings, MenuConfirm(Confirm(true)));
 
             Assert.IsEmpty(removed);
+        }
+
+        [Test]
+        public void MenuRun_ConfirmReturnsFalse_ChangesNothingAndWritesNoSnapshot()
+        {
+            _settings.CreateOrMoveEntry(MissingGuidA, _group).SetAddress("A");
+            var received = new List<IReadOnlyList<MissingAssetEntry>>();
+
+            var removed = AddressTellerMissingEntryMenu.Run(_settings, MenuConfirm(Confirm(false, received)));
+
+            Assert.IsEmpty(removed);
+            Assert.AreEqual(1, received.Count, "確認は1回だけ。");
+            Assert.AreEqual(new[] { MissingGuidA }, received[0].Select(e => e.Guid).ToArray(), "確認には Plan の対象が渡る。");
+            Assert.IsNotNull(_settings.FindAssetEntry(MissingGuidA));
+            Assert.IsEmpty(ClearSnapshotFiles(), "キャンセル時はスナップショットも作らない。");
+        }
+
+        [Test]
+        public void MenuRun_NothingMissing_DoesNotAskForConfirmation()
+        {
+            LogAssert.Expect(LogType.Log, new Regex("No entries for missing assets were found"));
+            var received = new List<IReadOnlyList<MissingAssetEntry>>();
+
+            AddressTellerMissingEntryMenu.Run(_settings, MenuConfirm(Confirm(true, received)));
+
+            Assert.IsEmpty(received, "対象が 0 件なら確認を出さない。");
+            Assert.IsEmpty(ClearSnapshotFiles());
+        }
+
+        [Test]
+        public void MenuRun_DuplicateGuid_DoesNotAskForConfirmationAndRemovesNothing()
+        {
+            _settings.CreateOrMoveEntry(MissingGuidC, _group).SetAddress("AddressA");
+            DuplicateAssetEntryTestInjector.InjectDuplicateEntry(_otherGroup, MissingGuidC, "AddressB");
+            _settings.CreateOrMoveEntry(MissingGuidA, _group).SetAddress("A");
+            var received = new List<IReadOnlyList<MissingAssetEntry>>();
+
+            // 重複ごとのエラーと、中止のエラーの 2 件が出る。
+            LogAssert.Expect(LogType.Error, new Regex(MissingGuidC));
+            LogAssert.Expect(LogType.Error, new Regex("Remove Entries for Missing Assets aborted"));
+            var removed = AddressTellerMissingEntryMenu.Run(_settings, MenuConfirm(Confirm(true, received)));
+
+            Assert.IsEmpty(removed);
+            Assert.IsEmpty(received, "中止時は確認も出さない。");
+            Assert.IsNotNull(_settings.FindAssetEntry(MissingGuidA));
+            Assert.IsEmpty(ClearSnapshotFiles());
         }
 
         [Test]

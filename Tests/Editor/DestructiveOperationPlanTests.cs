@@ -290,39 +290,20 @@ namespace AddressTeller.Editor.Tests
         }
 
         [Test]
-        public void Execute_RebuildsThePlanAndPassesItToConfirm()
+        public void Execute_CarriesThePlansPackageCheckIntoTheResult()
         {
             AddEntry(FakeGuid(1), StubGroup, "Gone");
             var check = NoUnresolved();
-            MissingAssetRepairPlan received = null;
+            var plan = MissingAssetEntryRepairService.Plan(Settings, check);
 
-            var result = MissingAssetEntryRepairService.Execute(Settings, plan => { received = plan; return false; }, check);
+            var result = MissingAssetEntryRepairService.Execute(Settings, plan);
 
-            Assert.AreEqual(MissingAssetRepairOutcome.Cancelled, result.Outcome);
-            Assert.IsNotNull(received);
-            Assert.AreEqual(1, received.Targets.Count);
-            Assert.AreEqual(MissingAssetEntryRepairService.Plan(Settings, check).Fingerprint, received.Fingerprint, "確認関数に渡る Plan は、同じ状態の Plan と同じ指紋を持つ。");
-            Assert.AreSame(check, received.PackageCheck);
+            Assert.AreEqual(MissingAssetRepairOutcome.Removed, result.Outcome);
+            Assert.AreSame(check, result.PackageCheck, "結果には Plan の照合結果がそのまま載る。");
         }
 
         [Test]
-        public void Execute_RebuildsThePlan_SoAnEntryAddedAfterAnEarlierPlanIsInTheConfirmedPlan()
-        {
-            AddEntry(FakeGuid(1), StubGroup, "Gone");
-            var check = NoUnresolved();
-            var earlier = MissingAssetEntryRepairService.Plan(Settings, check);
-            AddEntry(FakeGuid(2), StubGroup, "Gone2");
-            MissingAssetRepairPlan received = null;
-
-            MissingAssetEntryRepairService.Execute(Settings, plan => { received = plan; return false; }, check);
-
-            Assert.AreEqual(1, earlier.Targets.Count);
-            Assert.AreEqual(2, received.Targets.Count, "Execute は呼ばれた時点の状態で Plan を作り直す。");
-            Assert.AreNotEqual(earlier.Fingerprint, received.Fingerprint);
-        }
-
-        [Test]
-        public void Plan_DuplicateGuid_StopsAtThePlan_AndConfirmIsNotAsked()
+        public void Plan_DuplicateGuid_StopsAtThePlan_AndExecuteWritesNothing()
         {
             Settings.CreateOrMoveEntry("guid-dup", StubGroup).SetAddress("AddressA");
             DuplicateAssetEntryTestInjector.InjectDuplicateEntry(OtherGroup, "guid-dup", "AddressB");
@@ -333,10 +314,8 @@ namespace AddressTeller.Editor.Tests
             Assert.AreEqual(0, plan.Targets.Count);
             Assert.IsEmpty(plan.Fingerprint);
 
-            var asked = false;
-            var result = MissingAssetEntryRepairService.Execute(Settings, _ => { asked = true; return true; }, NoUnresolved());
+            var result = MissingAssetEntryRepairService.Execute(Settings, plan);
             Assert.AreEqual(MissingAssetRepairOutcome.AbortedDuplicateGuid, result.Outcome);
-            Assert.IsFalse(asked);
             Assert.IsEmpty(FilesIn("Clear"));
             LogAssert.NoUnexpectedReceived();
         }
@@ -405,17 +384,19 @@ namespace AddressTeller.Editor.Tests
         }
 
         [Test]
-        public void MissingRepairExecute_WhenTheSettingsFileIsUnreadable_LogsOnceAndDoesNotAsk()
+        public void MissingRepairExecute_WhenTheSettingsFileBecomesUnreadable_LogsOnceAndWritesNothing()
         {
-            AddEntry(FakeGuid(1), StubGroup, "Gone");
+            var guid = FakeGuid(1);
+            AddEntry(guid, StubGroup, "Gone");
+            var plan = MissingAssetEntryRepairService.Plan(Settings, UnresolvedPackageCheck.Succeeded(Array.Empty<string>()));
+            Assert.AreEqual(1, plan.Targets.Count, "前提: Plan は読み込めた状態で作る。");
             BreakSettingsFile();
             LogAssert.Expect(LogType.Error, new Regex("does not look like an AddressTeller settings file"));
-            var asked = false;
 
-            var result = MissingAssetEntryRepairService.Execute(Settings, _ => { asked = true; return true; }, UnresolvedPackageCheck.Succeeded(Array.Empty<string>()));
+            var result = MissingAssetEntryRepairService.Execute(Settings, plan);
 
             Assert.AreEqual(MissingAssetRepairOutcome.SettingsLoadFailed, result.Outcome);
-            Assert.IsFalse(asked);
+            Assert.IsNotNull(Settings.FindAssetEntry(guid));
             LogAssert.NoUnexpectedReceived();
         }
     }

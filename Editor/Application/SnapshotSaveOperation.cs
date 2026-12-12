@@ -54,6 +54,7 @@ namespace AddressTeller.Editor
         /// 途中で止めた場合は書き込まずに理由を結果で返す。書き込みの失敗は例外にせず結果で返す。
         /// Plan をそのまま書く。指紋の照合は呼び出し側の責務で、Execute は Plan を再計算しない
         /// （再検査するのは設定ゲートと重複 GUID だけ）。
+        /// 前の呼び出しで得た Plan を実行するときは、呼び出し側が Plan を作り直して Fingerprint を照合し、作り直した Plan を渡す。
         /// </summary>
         public static SnapshotSaveResult Execute(AddressableAssetSettings settings, SnapshotSavePlan plan)
         {

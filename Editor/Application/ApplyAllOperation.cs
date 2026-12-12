@@ -61,6 +61,7 @@ namespace AddressTeller.Editor
         /// Plan を実行する。設定ゲート → 重複エントリ検出 → 自動スナップショット → ApplyAllConfirmed の順に進み、
         /// 途中で止めた場合は書き込まずに理由を結果で返す。確認ダイアログで件数を見せた上での実行なので、
         /// stale 削除の件数上限は適用しない。ダイアログでの通知は呼び出し側が結果を見て行う。
+        /// 前の呼び出しで得た Plan を実行するときは、呼び出し側が Plan を作り直して Fingerprint を照合し、作り直した Plan を渡す。
         /// </summary>
         /// <param name="progress">進捗の通知先。null なら通知しない。キャンセル（Report が false）は結果に記録される。</param>
         public static ApplyAllResult Execute(AddressableAssetSettings settings, ApplyAllPlan plan, IProgressReporter progress)

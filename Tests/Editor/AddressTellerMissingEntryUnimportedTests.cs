@@ -278,7 +278,8 @@ namespace AddressTeller.Editor.Tests
             _settings.CreateOrMoveEntry(guid, _group).SetAddress("Pending");
             WriteToDisk(path, "hello", guid, TextImporterBlock);
 
-            var result = MissingAssetEntryRepairService.Execute(_settings, _ => true, UnresolvedPackageCheck.Succeeded(new string[0]));
+            var plan = MissingAssetEntryRepairService.Plan(_settings, UnresolvedPackageCheck.Succeeded(new string[0]));
+            var result = MissingAssetEntryRepairService.Execute(_settings, plan);
 
             Assert.AreEqual(MissingAssetRepairOutcome.NothingToRemove, result.Outcome);
             Assert.AreEqual(1, result.PendingImportCount);
@@ -286,19 +287,14 @@ namespace AddressTeller.Editor.Tests
         }
 
         [Test]
-        public void Execute_AssetBecomesPendingImportAfterConfirm_IsKeptAsSkipped()
+        public void Execute_AssetBecomesPendingImportAfterPlan_IsKeptAsSkipped()
         {
             var guid = ImportedThenDeletedAndRefreshed("ConfirmPending.txt", out var path);
             _settings.CreateOrMoveEntry(guid, _group).SetAddress("Pending");
+            var plan = MissingAssetEntryRepairService.Plan(_settings, UnresolvedPackageCheck.Succeeded(new string[0]));
 
-            var result = MissingAssetEntryRepairService.Execute(
-                _settings,
-                entries =>
-                {
-                    WriteToDisk(path, "hello", guid, TextImporterBlock);
-                    return true;
-                },
-                UnresolvedPackageCheck.Succeeded(new string[0]));
+            WriteToDisk(path, "hello", guid, TextImporterBlock);
+            var result = MissingAssetEntryRepairService.Execute(_settings, plan);
 
             Assert.IsEmpty(result.Removed);
             Assert.IsEmpty(result.SkippedRestored);
@@ -310,7 +306,8 @@ namespace AddressTeller.Editor.Tests
         [Test]
         public void Execute_CarriesUnresolvedPackagesIntoTheResult()
         {
-            var result = MissingAssetEntryRepairService.Execute(_settings, _ => true, UnresolvedPackageCheck.Succeeded(new[] { "com.example.not-installed" }));
+            var plan = MissingAssetEntryRepairService.Plan(_settings, UnresolvedPackageCheck.Succeeded(new[] { "com.example.not-installed" }));
+            var result = MissingAssetEntryRepairService.Execute(_settings, plan);
 
             Assert.IsTrue(result.PackageCheck.Checked);
             Assert.AreEqual(new[] { "com.example.not-installed" }, result.PackageCheck.Names.ToArray());
@@ -450,7 +447,8 @@ namespace AddressTeller.Editor.Tests
         [Test]
         public void Execute_CarriesAFailedPackageCheckIntoTheResult()
         {
-            var result = MissingAssetEntryRepairService.Execute(_settings, _ => true, UnresolvedPackageCheck.Failed("boom"));
+            var plan = MissingAssetEntryRepairService.Plan(_settings, UnresolvedPackageCheck.Failed("boom"));
+            var result = MissingAssetEntryRepairService.Execute(_settings, plan);
 
             Assert.IsFalse(result.PackageCheck.Checked);
             Assert.AreEqual("boom", result.PackageCheck.Error);

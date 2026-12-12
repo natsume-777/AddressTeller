@@ -101,6 +101,7 @@ namespace AddressTeller.Editor
         /// 確認ダイアログは呼び出し側の責務。復元件数は、書き込みで状態が変わる前に数える。
         /// Plan が読み込んだスナップショットをそのまま書く（ファイルは再読込しない）。指紋の照合は呼び出し側の責務で、
         /// Execute は Plan を再計算しない（再検査するのは設定ゲートと重複 GUID だけ）。
+        /// 前の呼び出しで得た Plan を実行するときは、呼び出し側が Plan を作り直して Fingerprint を照合し、作り直した Plan を渡す。
         /// </summary>
         public static SnapshotRestoreResult Execute(AddressableAssetSettings settings, SnapshotRestorePlan plan)
         {

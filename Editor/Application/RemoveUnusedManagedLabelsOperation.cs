@@ -41,6 +41,7 @@ namespace AddressTeller.Editor
         /// 確認ダイアログは呼び出し側の責務。
         /// Plan をそのまま書く。指紋の照合は呼び出し側の責務で、Execute は Plan を再計算しない
         /// （再検査するのは設定ゲートだけ）。
+        /// 前の呼び出しで得た Plan を実行するときは、呼び出し側が Plan を作り直して Fingerprint を照合し、作り直した Plan を渡す。
         /// </summary>
         public static RemoveUnusedManagedLabelsResult Execute(AddressableAssetSettings settings, RemoveUnusedManagedLabelsPlan plan)
         {

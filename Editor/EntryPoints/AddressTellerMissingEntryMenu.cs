@@ -46,8 +46,9 @@ namespace AddressTeller.Editor
         }
 
         /// <summary>
-        /// メニューのコア処理。安全手順は <see cref="MissingAssetEntryRepairService"/> が持ち、ここでは
-        /// 結果をログに出すだけ。確認を <paramref name="confirm"/> に委ねる（EditMode テストが実モーダルを開かずに
+        /// メニューのコア処理。設定ゲート → Plan → 停止状態の判定（重複・0 件）→ 確認 → Execute の順序をここで持ち、
+        /// 書き込みの安全手順は <see cref="MissingAssetEntryRepairService"/> が持つ。結果はここでログに出す。
+        /// 確認を <paramref name="confirm"/> に委ねる（EditMode テストが実モーダルを開かずに
         /// 検証できるようにするための注入点）。
         /// </summary>
         /// <returns>削除したエントリ（GroupName、Guid の Ordinal 順）。対象が無い・中止した場合は空。</returns>
@@ -79,8 +80,32 @@ namespace AddressTeller.Editor
             if (!packageCheck.Checked)
                 Debug.LogWarning($"[AddressTeller] Could not check for unresolved packages ({packageCheck.Error}); the unresolved-package warning cannot be shown. Continuing without it.");
 
-            // 確認関数には、Plan の対象一覧と照合結果を渡す（ファサードも同じ Execute を使い、confirm の中で PlanId を照合する）。
-            var result = MissingAssetEntryRepairService.Execute(settings, plan => confirm(plan.Targets, plan.PackageCheck), packageCheck);
+            // 設定ゲートはログ付きで Plan より前に置く（Plan 側のゲートはログを出さないので、失敗時のログは1回だけになる）。
+            if (!AddressTellerSettings.EnsureLoaded().Success) return Array.Empty<MissingAssetEntry>();
+
+            // Plan を作り、停止状態の判定 → 確認 → Execute の順に進める。Execute は渡した Plan をそのまま書く
+            // （この Run は 1 回の同期呼び出しで、確認ダイアログの間に状態が変わらない前提）。
+            var plan = MissingAssetEntryRepairService.Plan(settings, packageCheck);
+            if (plan.SettingsLoadFailed)
+                return Array.Empty<MissingAssetEntry>(); // ゲートが EnsureLoaded でログ済み。
+
+            if (plan.DuplicateDetails.Count > 0)
+            {
+                DuplicateAssetEntryDetector.LogDuplicates(plan.DuplicateDetails, "Remove Entries for Missing Assets");
+                return Array.Empty<MissingAssetEntry>();
+            }
+
+            if (plan.Targets.Count == 0)
+            {
+                LogNothingToRemove(plan.PendingImportCount);
+                return Array.Empty<MissingAssetEntry>();
+            }
+
+            // 確認関数には、Plan の対象一覧と照合結果を渡す。
+            if (!confirm(plan.Targets, plan.PackageCheck))
+                return Array.Empty<MissingAssetEntry>();
+
+            var result = MissingAssetEntryRepairService.Execute(settings, plan);
 
             switch (result.Outcome)
             {
@@ -89,12 +114,7 @@ namespace AddressTeller.Editor
                     break;
 
                 case MissingAssetRepairOutcome.NothingToRemove:
-                    Debug.Log(result.PendingImportCount > 0
-                        ? $"[AddressTeller] No entries for missing assets were found ({result.PendingImportCount} entry/entries skipped because their assets are on disk but not imported yet)."
-                        : "[AddressTeller] No entries for missing assets were found.");
-                    break;
-
-                case MissingAssetRepairOutcome.Cancelled:
+                    LogNothingToRemove(result.PendingImportCount);
                     break;
 
                 case MissingAssetRepairOutcome.AbortedDuplicateGuid:
@@ -122,6 +142,13 @@ namespace AddressTeller.Editor
             }
 
             return result.Removed;
+        }
+
+        private static void LogNothingToRemove(int pendingImportCount)
+        {
+            Debug.Log(pendingImportCount > 0
+                ? $"[AddressTeller] No entries for missing assets were found ({pendingImportCount} entry/entries skipped because their assets are on disk but not imported yet)."
+                : "[AddressTeller] No entries for missing assets were found.");
         }
 
         /// <summary>削除前の確認ダイアログ。テストが本文とログの順序を検証できるよう internal（ダイアログ自体は <see cref="AddressTellerDialogs.s_confirm"/> で差し替える）。</summary>

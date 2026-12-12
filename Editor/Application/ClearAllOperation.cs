@@ -91,6 +91,7 @@ namespace AddressTeller.Editor
         /// Plan をそのまま書く。指紋の照合は呼び出し側の責務で、Execute は Plan を再計算しない
         /// （再検査するのは設定ゲートと重複 GUID だけ）。Clear スナップショットの保存で、SnapshotFolder が Assets 配下なら
         /// <see cref="SnapshotFileHelper.RefreshIfInsideAssets"/> が AssetDatabase.Refresh を呼ぶ。
+        /// 前の呼び出しで得た Plan を実行するときは、呼び出し側が Plan を作り直して Fingerprint を照合し、作り直した Plan を渡す。
         /// </summary>
         public static ClearAllResult Execute(AddressableAssetSettings settings, ClearAllPlan plan)
         {
