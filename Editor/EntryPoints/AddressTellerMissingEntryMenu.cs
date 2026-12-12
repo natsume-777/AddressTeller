@@ -119,7 +119,8 @@ namespace AddressTeller.Editor
             return result.Removed;
         }
 
-        private static bool ConfirmWithDialog(IReadOnlyList<MissingAssetEntry> entries, UnresolvedPackageCheck packageCheck)
+        /// <summary>削除前の確認ダイアログ。テストが本文とログの順序を検証できるよう internal（ダイアログ自体は <see cref="AddressTellerDialogs.s_confirm"/> で差し替える）。</summary>
+        internal static bool ConfirmWithDialog(IReadOnlyList<MissingAssetEntry> entries, UnresolvedPackageCheck packageCheck)
         {
             // ダイアログに載せきれない分も確認できるよう、全件を確認の前に Console へ出す。
             foreach (var entry in entries)
@@ -158,7 +159,7 @@ namespace AddressTeller.Editor
                 + "A snapshot will be saved to SnapshotFolder/Clear/ before removal. Once the assets are back, you can Restore it from the Snapshot Manager "
                 + "(Restore skips entries whose assets still do not exist). Proceed?");
 
-            return EditorUtility.DisplayDialog(DialogTitle, sb.ToString(), "Remove", "Cancel");
+            return AddressTellerDialogs.s_confirm(DialogTitle, sb.ToString(), "Remove", "Cancel");
         }
     }
 }

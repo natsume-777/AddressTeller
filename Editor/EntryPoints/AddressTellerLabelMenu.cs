@@ -53,8 +53,9 @@ namespace AddressTeller.Editor
             return unused;
         }
 
-        private static bool ConfirmWithDialog(IReadOnlyList<string> labels)
-            => EditorUtility.DisplayDialog(
+        /// <summary>削除前の確認ダイアログ。テストが本文を検証できるよう internal（ダイアログ自体は <see cref="AddressTellerDialogs.s_confirm"/> で差し替える）。</summary>
+        internal static bool ConfirmWithDialog(IReadOnlyList<string> labels)
+            => AddressTellerDialogs.s_confirm(
                 "AddressTeller - Remove Unused Managed Labels",
                 $"This removes {labels.Count} label definition(s) from Addressables. AddressTeller wrote them earlier and no entry uses them now:\n\n" +
                 string.Join("\n", labels) +

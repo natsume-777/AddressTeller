@@ -66,7 +66,7 @@ namespace AddressTeller.Editor
         }
 
         /// <summary>
-        /// ClearAll() のルール構成エラー中止通知を差し替え可能にするテスト用シーム。
+        /// ClearAll() の中止通知（重複 guid の検出・ルール構成エラー・確認後のスナップショット保存失敗の3経路）を差し替え可能にするテスト用シーム。
         /// 既定では EditorUtility.DisplayDialog を呼ぶが、EditMode テストが実モーダルダイアログを開かずに
         /// この中止経路を検証できるよう差し替え可能にしている
         /// （AddressTellerApplyFlow.s_notifyApplyAborted と同じ「テスト用シーム」の考え方。
@@ -177,16 +177,14 @@ namespace AddressTeller.Editor
                 + "A snapshot will be saved to SnapshotFolder/Clear/ before the operation.\n"
                 + "You can restore the previous state by using Restore on that snapshot. Proceed?";
 
-            if (!EditorUtility.DisplayDialog("AddressTeller - Clear All Addresses & Labels", message, "Clear", "Cancel"))
+            if (!AddressTellerDialogs.s_confirm("AddressTeller - Clear All Addresses & Labels", message, "Clear", "Cancel"))
                 return;
 
             var snapshotPath = AddressTellerClearSnapshotService.CaptureAndSave(settings, out var snapshotError);
             if (snapshotPath == null)
             {
-                EditorUtility.DisplayDialog(
-                    "AddressTeller - Clear All Addresses & Labels",
-                    $"Aborted: failed to save snapshot before clear.\n\n{snapshotError}",
-                    "OK");
+                // 中止通知は s_notifyClearAborted と同じタイトル・OK のみのダイアログなので、同じシームを通す。
+                s_notifyClearAborted($"Aborted: failed to save snapshot before clear.\n\n{snapshotError}");
                 Debug.LogError($"[AddressTeller] Clear All: {snapshotError}");
                 return;
             }

@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using System.IO;
 using System.Linq;
 using UnityEditor;
@@ -49,10 +50,9 @@ namespace AddressTeller.Editor
                 // フォルダ作成（無効な SnapshotFolder 設定等）・ファイル書き込みいずれの失敗も
                 // メニュー操作の未処理例外として漏らさず、ダイアログとログの両方で明確に伝える。
                 // ダイアログには要点（対象フォルダ・簡潔な理由）、ログには調査用にスタックトレース込みの全体を出す。
-                EditorUtility.DisplayDialog(
+                AddressTellerDialogs.s_notify(
                     "AddressTeller - Save Snapshot",
-                    $"Failed to save snapshot.\n\n{error}",
-                    "OK");
+                    $"Failed to save snapshot.\n\n{error}");
                 Debug.LogError($"[AddressTeller] Save Snapshot: Failed to write snapshot: {exception}");
                 return;
             }
@@ -132,10 +132,15 @@ namespace AddressTeller.Editor
         /// 欠落アセットのスキップ件数を正しく数えるため、Unity の外で変更されたファイルを先に取り込む。
         /// </param>
         /// <param name="isCompiling">Refresh の後のコンパイル中判定。コンパイル中なら何もせず中止する。</param>
+        /// <param name="rules">
+        /// 所有権判定（ownedGroups）に使うルール。null なら <see cref="RuleCollector.CollectRules"/>。
+        /// テストがプロジェクトの実ルールに依存せずに、削除対象と「残すエントリ」の件数を決定的に検証するための注入点。
+        /// </param>
         internal static void UndoLastApply(
             AddressableAssetSettings settings,
             Action refresh = null,
-            Func<bool> isCompiling = null)
+            Func<bool> isCompiling = null,
+            IReadOnlyList<AddressRuleBase> rules = null)
         {
             if (!AssetDatabaseRefreshGate.TryRefresh("Undo Last Apply", refresh, isCompiling))
                 return;
@@ -168,7 +173,7 @@ namespace AddressTeller.Editor
             // 削除追従の所有権判定（ownedGroups）は、有効/無効に関わらず全ルールを対象にする。
             // ルールが Off でも過去に付与されたエントリの所属グループは一貫して所有下として扱うため
             // （RemoveEntriesForDeletedAssets と同じ考え方）。
-            var setup = RuleEvaluationPipeline.BuildSetup(settings, RuleCollector.CollectRules());
+            var setup = RuleEvaluationPipeline.BuildSetup(settings, rules ?? RuleCollector.CollectRules());
             var ownedGroups = setup.OwnedGroups;
             var removable = diff.Removed.Where(e => ownedGroups.Contains(e.GroupName)).ToList();
             var keptCount = diff.Removed.Count - removable.Count;
@@ -197,7 +202,7 @@ namespace AddressTeller.Editor
                     : "") +
                 "Restores in Exact mode; labels added after the snapshot was taken may be removed.";
 
-            if (!EditorUtility.DisplayDialog("Undo Last Apply", message, "Restore", "Cancel"))
+            if (!AddressTellerDialogs.s_confirm("Undo Last Apply", message, "Restore", "Cancel"))
                 return;
 
             // スキップされるエントリを「復元した」件数に数えない（復元後は状態が変わるため事前に数える）。

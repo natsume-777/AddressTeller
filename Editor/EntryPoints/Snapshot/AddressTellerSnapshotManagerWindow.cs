@@ -345,19 +345,36 @@ namespace AddressTeller.Editor
             var settings = GetSettingsOrLogError();
             if (settings == null) return;
 
+            RestoreSnapshot(settings, item, mode, AssetDatabaseRefreshGate.DefaultRefresh, AssetDatabaseRefreshGate.DefaultIsCompiling);
+        }
+
+        /// <summary>
+        /// 選択したスナップショットを復元するコア処理（確認ダイアログ → 読み込み → Restore → 結果通知）。
+        /// settings とスナップショットのファイル情報を注入できる internal の静的メソッドで、テストが
+        /// ウィンドウを開かずに本文・ログ・中止経路を検証できる。ダイアログは <see cref="AddressTellerDialogs"/> を通す。
+        /// 引数の形（settings, item, mode, refresh, isCompiling）は、この処理を呼ぶテストが依存しているため変えない。
+        /// </summary>
+        /// <param name="refresh">確認ダイアログより前に呼ぶ AssetDatabase.Refresh の注入点。null なら Refresh しない（テスト用）。</param>
+        /// <param name="isCompiling">Refresh の後のコンパイル中判定。コンパイル中なら何もせず中止する。</param>
+        internal static void RestoreSnapshot(
+            AddressableAssetSettings settings,
+            SnapshotFileInfo item,
+            SnapshotRestoreMode mode,
+            Action refresh,
+            Func<bool> isCompiling)
+        {
             // 欠落アセットのスキップ判定は AssetDatabase の現在の状態に基づくため、Unity の外で変更された
             // ファイルを先に取り込む。
-            if (!AssetDatabaseRefreshGate.TryRefresh("Restore Snapshot", AssetDatabaseRefreshGate.DefaultRefresh, AssetDatabaseRefreshGate.DefaultIsCompiling))
+            if (!AssetDatabaseRefreshGate.TryRefresh("Restore Snapshot", refresh, isCompiling))
                 return;
 
             // 同一 guid が2つ以上のグループにまたがって存在する状態のまま Restore まで進めると、
             // settings.FindAssetEntry の先勝ちで片方だけに作用してしまう。ダイアログより前に検出して中止する。
             if (DuplicateAssetEntryDetector.LogAndReturnTrueIfDuplicates(settings, "Restore Snapshot"))
             {
-                EditorUtility.DisplayDialog(
+                AddressTellerDialogs.s_notify(
                     "Restore Snapshot",
-                    "Aborted: the same asset has an entry in two or more Addressables groups at once. See the Console for details.",
-                    "OK");
+                    "Aborted: the same asset has an entry in two or more Addressables groups at once. See the Console for details.");
                 return;
             }
 
@@ -371,12 +388,12 @@ namespace AddressTeller.Editor
                   "The Address/Group/Label values recorded in the snapshot will be written. Labels added after the snapshot was taken are preserved.";
             message += refreshNote;
 
-            if (!EditorUtility.DisplayDialog($"Restore Snapshot ({mode})", message, "Restore", "Cancel"))
+            if (!AddressTellerDialogs.s_confirm($"Restore Snapshot ({mode})", message, "Restore", "Cancel"))
                 return;
 
             if (!AddressTellerSnapshotService.LoadFromFile(item.Path, out var snapshot, out var error))
             {
-                EditorUtility.DisplayDialog("Restore Snapshot", error, "OK");
+                AddressTellerDialogs.s_notify("Restore Snapshot", error);
                 return;
             }
 
@@ -393,7 +410,7 @@ namespace AddressTeller.Editor
             if (issues.Count > 0)
                 summary += $"\n\n{issues.Count} issue(s) (see Console for details):\n" + string.Join("\n", issues);
 
-            EditorUtility.DisplayDialog("Restore Snapshot", summary, "OK");
+            AddressTellerDialogs.s_notify("Restore Snapshot", summary);
         }
 
         private void CompareWithCurrent()
