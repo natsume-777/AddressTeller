@@ -349,7 +349,7 @@ namespace AddressTeller.Editor
         }
 
         /// <summary>
-        /// 選択したスナップショットを復元するコア処理（確認ダイアログ → 読み込み → Restore → 結果通知）。
+        /// 選択したスナップショットを復元するコア処理（Refresh → Plan → 確認ダイアログ → Execute → 結果通知）。
         /// settings とスナップショットのファイル情報を注入できる internal の静的メソッドで、テストが
         /// ウィンドウを開かずに本文・ログ・中止経路を検証できる。ダイアログは <see cref="AddressTellerDialogs"/> を通す。
         /// 引数の形（settings, item, mode, refresh, isCompiling）は、この処理を呼ぶテストが依存しているため変えない。
@@ -368,10 +368,21 @@ namespace AddressTeller.Editor
             if (!AssetDatabaseRefreshGate.TryRefresh("Restore Snapshot", refresh, isCompiling))
                 return;
 
+            // 計算と書き込みは SnapshotRestoreOperation が担い、ここは確認・通知・ログだけを行う。
             // 同一 guid が2つ以上のグループにまたがって存在する状態のまま Restore まで進めると、
-            // settings.FindAssetEntry の先勝ちで片方だけに作用してしまう。ダイアログより前に検出して中止する。
-            if (DuplicateAssetEntryDetector.LogAndReturnTrueIfDuplicates(settings, "Restore Snapshot"))
+            // settings.FindAssetEntry の先勝ちで片方だけに作用してしまう。Plan がダイアログより前に検出して止める。
+            // スナップショットの読み込み失敗は Plan に載り、確認の後に通知する（読み込みを確認の後に行っていた従来の順序を保つ）。
+            var plan = SnapshotRestoreOperation.Plan(settings, item.Path, mode);
+            if (plan.SettingsLoadFailed)
             {
+                // Plan のゲートはログを出さない。ここで1回だけログする。
+                AddressTellerSettings.EnsureLoaded();
+                return;
+            }
+
+            if (plan.DuplicateDetails.Count > 0)
+            {
+                DuplicateAssetEntryDetector.LogDuplicates(plan.DuplicateDetails, "Restore Snapshot");
                 AddressTellerDialogs.s_notify(
                     "Restore Snapshot",
                     "Aborted: the same asset has an entry in two or more Addressables groups at once. See the Console for details.");
@@ -391,22 +402,35 @@ namespace AddressTeller.Editor
             if (!AddressTellerDialogs.s_confirm($"Restore Snapshot ({mode})", message, "Restore", "Cancel"))
                 return;
 
-            if (!AddressTellerSnapshotService.LoadFromFile(item.Path, out var snapshot, out var error))
+            var result = SnapshotRestoreOperation.Execute(settings, plan);
+            switch (result.Outcome)
             {
-                AddressTellerDialogs.s_notify("Restore Snapshot", error);
-                return;
+                case SnapshotRestoreOutcome.SettingsLoadFailed:
+                    // Execute のゲートが EnsureLoaded でログ済み。
+                    return;
+
+                case SnapshotRestoreOutcome.DuplicateAssetEntry:
+                    DuplicateAssetEntryDetector.LogDuplicates(result.DuplicateDetails, "Restore Snapshot");
+                    AddressTellerDialogs.s_notify(
+                        "Restore Snapshot",
+                        "Aborted: the same asset has an entry in two or more Addressables groups at once. See the Console for details.");
+                    return;
+
+                case SnapshotRestoreOutcome.LoadFailed:
+                    AddressTellerDialogs.s_notify("Restore Snapshot", result.Error);
+                    return;
+
+                case SnapshotRestoreOutcome.PlanBlocked:
+                    return;
             }
 
-            // スキップされたエントリを「復元した」件数に数えない（Restore 後は状態が変わるため事前に数える）。
-            var restoredCount = snapshot.Entries.Count - AddressTellerSnapshotService.CountSkippedOnRestore(snapshot.Entries, settings);
-
-            var issues = AddressTellerSnapshotService.Restore(snapshot, settings, mode);
+            var issues = result.Issues;
             foreach (var issue in issues)
                 Debug.LogWarning($"[AddressTeller] {issue}");
 
-            Debug.Log($"[AddressTeller] Snapshot restored ({mode}): {item.FileName} ({restoredCount} of {snapshot.Entries.Count} entries, {issues.Count} issue(s))");
+            Debug.Log($"[AddressTeller] Snapshot restored ({mode}): {item.FileName} ({result.RestoredCount} of {result.EntryCount} entries, {issues.Count} issue(s))");
 
-            var summary = $"Restored {restoredCount} of {snapshot.Entries.Count} entry/entries from '{item.FileName}'.";
+            var summary = $"Restored {result.RestoredCount} of {result.EntryCount} entry/entries from '{item.FileName}'.";
             if (issues.Count > 0)
                 summary += $"\n\n{issues.Count} issue(s) (see Console for details):\n" + string.Join("\n", issues);
 

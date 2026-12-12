@@ -39,18 +39,28 @@ namespace AddressTeller.Editor
             if (settings == null) throw new ArgumentNullException(nameof(settings));
             if (confirm == null) throw new ArgumentNullException(nameof(confirm));
 
-            var unused = UnusedManagedLabelCleaner.FindUnused(settings);
-            if (unused.Count == 0)
+            var plan = RemoveUnusedManagedLabelsOperation.Plan(settings);
+            if (plan.SettingsLoadFailed)
+            {
+                // Plan のゲートはログを出さない。ここで1回だけログする。
+                AddressTellerSettings.EnsureLoaded();
+                return Array.Empty<string>();
+            }
+
+            if (plan.Labels.Count == 0)
             {
                 Debug.Log("[AddressTeller] No unused labels written by AddressTeller were found.");
                 return Array.Empty<string>();
             }
 
-            if (!confirm(unused)) return Array.Empty<string>();
+            if (!confirm(plan.Labels)) return Array.Empty<string>();
 
-            UnusedManagedLabelCleaner.Remove(settings, unused);
-            Debug.Log($"[AddressTeller] Removed {unused.Count} unused label definition(s) written by AddressTeller.");
-            return unused;
+            var result = RemoveUnusedManagedLabelsOperation.Execute(settings, plan);
+            // Execute のゲートが EnsureLoaded でログ済み。
+            if (result.Outcome == RemoveUnusedManagedLabelsOutcome.SettingsLoadFailed) return Array.Empty<string>();
+
+            Debug.Log($"[AddressTeller] Removed {result.Removed.Count} unused label definition(s) written by AddressTeller.");
+            return result.Removed;
         }
 
         /// <summary>削除前の確認ダイアログ。テストが本文を検証できるよう internal（ダイアログ自体は <see cref="AddressTellerDialogs.s_confirm"/> で差し替える）。</summary>

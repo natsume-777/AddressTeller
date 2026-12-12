@@ -103,13 +103,24 @@ namespace AddressTeller.Editor
         /// and returns false.
         /// </summary>
         public static bool LoadFromFile(string path, out AddressTellerSnapshot snapshot, out string error)
+            => LoadFromFile(path, out snapshot, out error, out _);
+
+        /// <summary>
+        /// <see cref="LoadFromFile(string, out AddressTellerSnapshot, out string)"/> の本体。読み込んだファイルの内容ハッシュ
+        /// （<see cref="PlanFingerprint.HashText"/>）も返す。ファイルを読めなかったときは空文字。
+        /// パースしたものと同じ内容からハッシュを作るので、読み込みの間にファイルが差し替わっても取り違えない
+        /// （Plan の指紋が、実行するスナップショットの内容を指すため）。
+        /// </summary>
+        internal static bool LoadFromFile(string path, out AddressTellerSnapshot snapshot, out string error, out string contentHash)
         {
             snapshot = null;
+            contentHash = string.Empty;
 
             string json;
             try
             {
                 json = File.ReadAllText(path);
+                contentHash = PlanFingerprint.HashText(json);
             }
             catch (Exception e)
             {
@@ -266,7 +277,7 @@ namespace AddressTeller.Editor
         /// 名前 → グループの索引を作る。同名グループは最初の1件を採用し、<paramref name="neededGroupNames"/> に
         /// 含まれる名前の重複だけを <paramref name="issues"/> に報告する（null なら報告しない）。
         /// </summary>
-        private static Dictionary<string, AddressableAssetGroup> BuildGroupsByName(
+        internal static Dictionary<string, AddressableAssetGroup> BuildGroupsByName(
             AddressableAssetSettings settings,
             ISet<string> neededGroupNames,
             List<string> issues)
@@ -287,6 +298,25 @@ namespace AddressTeller.Editor
             return groupsByName;
         }
 
+        /// <summary>Restore が1件のスナップショットエントリを事前にスキップする理由。</summary>
+        internal enum RestoreSkipReason
+        {
+            /// <summary>スキップしない（復元を試みる）。</summary>
+            None = 0,
+
+            /// <summary>エントリが null、または GroupName / Labels が欠けている。</summary>
+            InvalidEntry = 1,
+
+            /// <summary>復元先のグループが存在しない（グループは自動生成しない）。</summary>
+            GroupNotFound = 2,
+
+            /// <summary>アセットが存在しない（削除済み、または一度もインポートされていない）。</summary>
+            Missing = 3,
+
+            /// <summary>アセットはディスクにあるが未インポート（Refresh すれば復元できる）。<see cref="Missing"/> とは分けて扱う。</summary>
+            PendingImport = 4,
+        }
+
         /// <summary>Restore が1件のスナップショットエントリをどう扱うかの事前判定結果。</summary>
         internal readonly struct RestoreEntryClassification
         {
@@ -296,10 +326,14 @@ namespace AddressTeller.Editor
             /// <summary>スキップする場合の issue 文言。復元を試みる場合は null。</summary>
             public string SkipIssue { get; }
 
-            public RestoreEntryClassification(AddressableAssetGroup group, string skipIssue)
+            /// <summary>スキップする場合の理由。復元を試みる場合は <see cref="RestoreSkipReason.None"/>。</summary>
+            public RestoreSkipReason Reason { get; }
+
+            public RestoreEntryClassification(AddressableAssetGroup group, string skipIssue, RestoreSkipReason reason = RestoreSkipReason.None)
             {
                 Group = group;
                 SkipIssue = skipIssue;
+                Reason = reason;
             }
         }
 
@@ -318,13 +352,13 @@ namespace AddressTeller.Editor
             // entry 自体や GroupName/Labels が null のまま渡ってくることがある。1件のスキップとして扱い、
             // 復元全体を止めない。
             if (entry == null)
-                return new RestoreEntryClassification(null, "Snapshot entry is invalid (null entry). Skipped.");
+                return new RestoreEntryClassification(null, "Snapshot entry is invalid (null entry). Skipped.", RestoreSkipReason.InvalidEntry);
 
             if (string.IsNullOrEmpty(entry.GroupName) || entry.Labels == null)
-                return new RestoreEntryClassification(null, $"Snapshot entry is invalid (missing GroupName/Labels). Skipped entry '{entry.Guid}'.");
+                return new RestoreEntryClassification(null, $"Snapshot entry is invalid (missing GroupName/Labels). Skipped entry '{entry.Guid}'.", RestoreSkipReason.InvalidEntry);
 
             if (!groupsByName.TryGetValue(entry.GroupName, out var group))
-                return new RestoreEntryClassification(null, $"Group '{entry.GroupName}' not found. Skipped entry '{entry.Guid}'.");
+                return new RestoreEntryClassification(null, $"Group '{entry.GroupName}' not found. Skipped entry '{entry.Guid}'.", RestoreSkipReason.GroupNotFound);
 
             // 存在しないアセットの GUID は CreateOrMoveEntry に渡さない。削除済みでパスがまだ引ける GUID では
             // 通常のエントリが作られ、完全に未知の GUID では ReadOnly の placeholder が作られてしまい、
@@ -332,9 +366,9 @@ namespace AddressTeller.Editor
             switch (MissingAssetGuid.Classify(entry.Guid))
             {
                 case AssetExistence.Missing:
-                    return new RestoreEntryClassification(null, $"Asset no longer exists for GUID '{entry.Guid}' (group '{entry.GroupName}'). Skipped. Restore again once the asset is back.");
+                    return new RestoreEntryClassification(null, $"Asset no longer exists for GUID '{entry.Guid}' (group '{entry.GroupName}'). Skipped. Restore again once the asset is back.", RestoreSkipReason.Missing);
                 case AssetExistence.PendingImport:
-                    return new RestoreEntryClassification(null, $"Asset for GUID '{entry.Guid}' (group '{entry.GroupName}') is on disk but not imported yet, or its .meta could not be read. Skipped. Refresh the AssetDatabase and restore again.");
+                    return new RestoreEntryClassification(null, $"Asset for GUID '{entry.Guid}' (group '{entry.GroupName}') is on disk but not imported yet, or its .meta could not be read. Skipped. Refresh the AssetDatabase and restore again.", RestoreSkipReason.PendingImport);
             }
 
             return new RestoreEntryClassification(group, null);

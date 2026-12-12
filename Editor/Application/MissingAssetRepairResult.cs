@@ -31,6 +31,9 @@ namespace AddressTeller.Editor
         /// <see cref="MissingAssetRepairResult.SkippedPendingImport"/> が1件以上）。
         /// </summary>
         AllKeptBeforeRemoval = 5,
+
+        /// <summary>設定ファイルを読み込めず、何も評価も削除もしなかった。</summary>
+        SettingsLoadFailed = 6,
     }
 
     /// <summary><see cref="MissingAssetEntryRepairService.Execute"/> の結果。</summary>

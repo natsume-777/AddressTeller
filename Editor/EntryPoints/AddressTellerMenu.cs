@@ -147,32 +147,33 @@ namespace AddressTeller.Editor
         {
             if (settings == null) throw new ArgumentNullException(nameof(settings));
 
-            // 同一 guid が2つ以上のグループにまたがって存在する状態では、settings.RemoveAssetEntry(guid) が
-            // 先勝ちで片方だけを消しうる（AddressTellerClearService.Clear は entry 単位の削除に対処済みだが、
-            // それでも「どちらの entry を消すのが正しいか」を AddressTeller は判断できない）。スナップショット
-            // 保存より前に検出して中止する——逆順だと、重複 guid を含む読み込み不能なスナップショットが
-            // 残ってしまう（AddressTellerSnapshotService.LoadFromFile は重複 guid を拒否する）。
-            if (DuplicateAssetEntryDetector.LogAndReturnTrueIfDuplicates(settings, "Clear All"))
+            // 計算と書き込みは ClearAllOperation が担い、ここは確認・通知・ログだけを行う。
+            // 重複 guid の検出と所有グループの解決は Plan の段階で、スナップショット保存より前に行われる
+            // （逆順だと、重複 guid を含む読み込み不能なスナップショットが残ってしまう）。
+            var plan = ClearAllOperation.Plan(settings, ClearScope.Managed, rules);
+            switch (plan.State)
             {
-                s_notifyClearAborted("Aborted: the same asset has an entry in two or more Addressables groups at once. See the Console for details.");
-                return;
+                case ClearAllPlanState.SettingsLoadFailed:
+                    // Plan のゲートはログを出さない。ここで1回だけログする。
+                    AddressTellerSettings.EnsureLoaded();
+                    return;
+
+                case ClearAllPlanState.DuplicateAssetEntry:
+                    // 同一 guid が複数グループにある状態では、どちらの entry を消すのが正しいかを AddressTeller は判断できない。
+                    DuplicateAssetEntryDetector.LogDuplicates(plan.DuplicateDetails, "Clear All");
+                    s_notifyClearAborted("Aborted: the same asset has an entry in two or more Addressables groups at once. See the Console for details.");
+                    return;
+
+                case ClearAllPlanState.OwnershipUnreliable:
+                    // ルールの Configure() が1件でも失敗していると ownedGroups（所有権判定）が信頼できない。
+                    // 破壊的操作である Clear はこの状態のまま実行してはいけないため、確認ダイアログを出す前に中止する
+                    // （ClearCLI が exit code 3 で中止するのと対称の安全対策）。
+                    s_notifyClearAborted($"Aborted: {plan.OwnershipError}");
+                    Debug.LogError($"[AddressTeller] Clear All aborted: {plan.OwnershipError}");
+                    return;
             }
 
-            if (!TryResolveOwnedGroups(settings, rules, out var ownedGroups, out var abortDetail))
-            {
-                // ルールの Configure() が1件でも失敗していると ownedGroups（所有権判定）が信頼できない。
-                // 破壊的操作である Clear はこの状態のまま実行してはいけないため、確認ダイアログを出す前に中止する
-                // （ClearCLI が exit code 3 で中止するのと対称の安全対策）。
-                s_notifyClearAborted($"Aborted: {abortDetail}");
-                Debug.LogError($"[AddressTeller] Clear All aborted: {abortDetail}");
-                return;
-            }
-
-            var entryCount = settings.groups
-                .Where(g => g != null && ownedGroups.Contains(g.Name))
-                .Sum(g => g.entries.Count);
-
-            var message = $"This will remove {entryCount} Addressable entry/entries (address, group assignment, and labels) from managed groups.\n"
+            var message = $"This will remove {plan.EntryCount} Addressable entry/entries (address, group assignment, and labels) from managed groups.\n"
                 + "Scope: Managed\n\n"
                 + "A snapshot will be saved to SnapshotFolder/Clear/ before the operation.\n"
                 + "You can restore the previous state by using Restore on that snapshot. Proceed?";
@@ -180,20 +181,32 @@ namespace AddressTeller.Editor
             if (!AddressTellerDialogs.s_confirm("AddressTeller - Clear All Addresses & Labels", message, "Clear", "Cancel"))
                 return;
 
-            var snapshotPath = AddressTellerClearSnapshotService.CaptureAndSave(settings, out var snapshotError);
-            if (snapshotPath == null)
+            var result = ClearAllOperation.Execute(settings, plan);
+            switch (result.Outcome)
             {
-                // 中止通知は s_notifyClearAborted と同じタイトル・OK のみのダイアログなので、同じシームを通す。
-                s_notifyClearAborted($"Aborted: failed to save snapshot before clear.\n\n{snapshotError}");
-                Debug.LogError($"[AddressTeller] Clear All: {snapshotError}");
-                return;
+                case ClearAllOutcome.SettingsLoadFailed:
+                    // Execute のゲートが EnsureLoaded でログ済み。
+                    return;
+
+                case ClearAllOutcome.DuplicateAssetEntry:
+                    DuplicateAssetEntryDetector.LogDuplicates(result.DuplicateDetails, "Clear All");
+                    s_notifyClearAborted("Aborted: the same asset has an entry in two or more Addressables groups at once. See the Console for details.");
+                    return;
+
+                case ClearAllOutcome.PlanNotReady:
+                    return;
+
+                case ClearAllOutcome.SnapshotFailed:
+                    // 中止通知は s_notifyClearAborted と同じタイトル・OK のみのダイアログなので、同じシームを通す。
+                    s_notifyClearAborted($"Aborted: failed to save snapshot before clear.\n\n{result.SnapshotError}");
+                    Debug.LogError($"[AddressTeller] Clear All: {result.SnapshotError}");
+                    return;
             }
 
-            var cleared = AddressTellerClearService.Clear(settings, ClearScope.Managed, ownedGroups);
-            foreach (var entry in cleared)
+            foreach (var entry in result.Cleared)
                 Debug.LogWarning($"[AddressTeller] Cleared entry: guid={entry.Guid}, group='{entry.GroupName}', address='{entry.Address}', labels=[{string.Join(", ", entry.Labels)}]");
 
-            Debug.Log($"[AddressTeller] Clear All completed: {cleared.Count} entry/entries removed (scope=Managed). Snapshot: {snapshotPath}");
+            Debug.Log($"[AddressTeller] Clear All completed: {result.Cleared.Count} entry/entries removed (scope=Managed). Snapshot: {result.SnapshotPath}");
         }
 
         /// <summary>
@@ -205,21 +218,7 @@ namespace AddressTeller.Editor
         /// この中止は解除されない旨も含める）。
         /// </summary>
         private static bool TryResolveOwnedGroups(AddressableAssetSettings settings, IReadOnlyList<AddressRuleBase> rules, out HashSet<string> ownedGroups, out string abortDetail)
-        {
-            var setup = RuleEvaluationPipeline.BuildSetup(settings, rules);
-            if (setup.ConfigureFailures.Count > 0)
-            {
-                var detail = string.Join("; ", setup.ConfigureFailures.Select(f => f.Message));
-                abortDetail = $"{setup.ConfigureFailures.Count} rule(s) failed to configure; group ownership cannot be trusted for scope=Managed. {detail} "
-                    + "Disabling the rule in Project Settings will not resolve this (RuleCollector still collects disabled rules for ownership tracking); fix the rule's Configure() instead.";
-                ownedGroups = null;
-                return false;
-            }
-
-            ownedGroups = setup.OwnedGroups;
-            abortDetail = null;
-            return true;
-        }
+            => ClearAllOperation.TryResolveOwnedGroups(settings, rules, out ownedGroups, out abortDetail);
 
         /// <summary>
         /// For CI. Run via -executeMethod AddressTeller.Editor.AddressTellerMenu.ClearCLI.

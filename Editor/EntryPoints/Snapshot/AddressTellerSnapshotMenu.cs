@@ -32,70 +32,67 @@ namespace AddressTeller.Editor
         /// <see cref="SaveSnapshot()"/> のコア処理。settings を注入可能にしたオーバーロード（internal）。
         /// テストから、本番の <see cref="AddressableAssetSettingsDefaultObject.Settings"/> に一切触れずに
         /// 重複 guid 検出による中止経路を検証できるようにする（<see cref="AddressTellerMenu.ClearAll(AddressableAssetSettings, System.Collections.Generic.IReadOnlyList{AddressRuleBase})"/>
-        /// と同じ意図）。
+        /// と同じ意図）。計算と書き込みは <see cref="SnapshotSaveOperation"/> が担い、ここはログと通知だけを行う。
         /// </summary>
         internal static void SaveSnapshot(AddressableAssetSettings settings)
         {
             // 同一 guid が2つ以上のグループにまたがって存在する状態のまま保存すると、Entries に同じ guid が
             // 複数件入ったファイルができる。AddressTellerSnapshotService.LoadFromFile は重複 guid を
             // 明示的に拒否するため、そのファイルは以後 Restore にも Undo Last Apply にも使えない
-            // （「読めないファイルを作らない」ため、保存自体をここで止める）。
-            if (DuplicateAssetEntryDetector.LogAndReturnTrueIfDuplicates(settings, "Save Snapshot"))
-                return;
-
-            var snapshot = AddressTellerSnapshotService.Capture(settings);
-
-            if (!TryWriteSnapshotFile(snapshot, out var path, out var error, out var exception))
+            // （「読めないファイルを作らない」ため、保存自体を Plan の段階で止める）。
+            var plan = SnapshotSaveOperation.Plan(settings);
+            if (plan.SettingsLoadFailed)
             {
-                // フォルダ作成（無効な SnapshotFolder 設定等）・ファイル書き込みいずれの失敗も
-                // メニュー操作の未処理例外として漏らさず、ダイアログとログの両方で明確に伝える。
-                // ダイアログには要点（対象フォルダ・簡潔な理由）、ログには調査用にスタックトレース込みの全体を出す。
-                AddressTellerDialogs.s_notify(
-                    "AddressTeller - Save Snapshot",
-                    $"Failed to save snapshot.\n\n{error}");
-                Debug.LogError($"[AddressTeller] Save Snapshot: Failed to write snapshot: {exception}");
+                // Plan のゲートはログを出さない。ここで1回だけログする。
+                AddressTellerSettings.EnsureLoaded();
                 return;
             }
 
-            Debug.Log($"[AddressTeller] Snapshot saved: {path} ({snapshot.Entries.Count} entries)");
+            if (plan.DuplicateDetails.Count > 0)
+            {
+                DuplicateAssetEntryDetector.LogDuplicates(plan.DuplicateDetails, "Save Snapshot");
+                return;
+            }
+
+            var result = SnapshotSaveOperation.Execute(settings, plan);
+            switch (result.Outcome)
+            {
+                case SnapshotSaveOutcome.SettingsLoadFailed:
+                    // Execute のゲートが EnsureLoaded でログ済み。
+                    return;
+
+                case SnapshotSaveOutcome.DuplicateAssetEntry:
+                    DuplicateAssetEntryDetector.LogDuplicates(result.DuplicateDetails, "Save Snapshot");
+                    return;
+
+                case SnapshotSaveOutcome.PlanBlocked:
+                    return;
+
+                case SnapshotSaveOutcome.WriteFailed:
+                    // フォルダ作成（無効な SnapshotFolder 設定等）・ファイル書き込みいずれの失敗も
+                    // メニュー操作の未処理例外として漏らさず、ダイアログとログの両方で明確に伝える。
+                    // ダイアログには要点（対象フォルダ・簡潔な理由）、ログには調査用にスタックトレース込みの全体を出す。
+                    AddressTellerDialogs.s_notify(
+                        "AddressTeller - Save Snapshot",
+                        $"Failed to save snapshot.\n\n{result.Error}");
+                    Debug.LogError($"[AddressTeller] Save Snapshot: Failed to write snapshot: {result.Exception}");
+                    return;
+
+                case SnapshotSaveOutcome.Saved:
+                    Debug.Log($"[AddressTeller] Snapshot saved: {result.Path} ({result.EntryCount} entries)");
+                    return;
+
+                default:
+                    throw new InvalidOperationException($"Unhandled outcome: {result.Outcome}");
+            }
         }
 
         /// <summary>
-        /// スナップショットをファイルへ書き込む。フォルダ作成（<see cref="GetSnapshotFolder"/> 経由の
-        /// Directory.CreateDirectory）・ファイル書き込みのいずれの失敗も例外として外へ漏らさず、
-        /// false と <paramref name="error"/>（対象フォルダを含む簡潔な理由）・<paramref name="exception"/>
-        /// （呼び出し側がログにスタックトレース込みで出すための元例外）に理由を返す。SaveSnapshot() から
-        /// ダイアログ表示込みで呼ばれるほか、UI（EditorUtility.DisplayDialog）を経由せずテストから
-        /// 直接検証できるように分離する。
+        /// スナップショットをファイルへ書き込む。実体は <see cref="SnapshotSaveOperation.TryWriteSnapshotFile"/>。
+        /// UI（EditorUtility.DisplayDialog）を経由せずテストから直接検証できるよう、このクラスにも入口を残している。
         /// </summary>
         internal static bool TryWriteSnapshotFile(AddressTellerSnapshot snapshot, out string path, out string error, out Exception exception)
-        {
-            // GetSnapshotFolderAbsolutePath() 自体が Path.GetFullPath/Path.Combine を経由するため、
-            // SnapshotFolder が不正な文字列の場合は catch 節内で再呼び出ししても同じ例外を投げうる
-            // （Try...と名乗りながら例外を外に漏らしてしまう）。folder を try 内で確定できた場合のみ使い、
-            // 確定できなかった場合は catch 内で生の設定値（SnapshotFolder）にフォールバックする。
-            string folder = null;
-            try
-            {
-                folder = GetSnapshotFolder();
-                // 同じ秒に2回保存されても上書きされないよう、Auto/Clear スナップショットと同じ一意化ロジックを使う。
-                path = SnapshotFileHelper.ResolveUniquePath(folder, DateTime.Now);
-                File.WriteAllText(path, snapshot.ToJson());
-                // 兄弟実装(AddressTellerAutoSnapshotService.CaptureAndSave等)と対称に、try 内で行う
-                // （AssetDatabase.Refresh 自体が投げうる例外も同じ catch でエラーとして扱うため）。
-                SnapshotFileHelper.RefreshIfInsideAssets(path);
-                error = null;
-                exception = null;
-                return true;
-            }
-            catch (Exception e)
-            {
-                path = null;
-                error = $"Failed to save snapshot to '{folder ?? AddressTellerSettings.SnapshotFolder}': {e.Message}";
-                exception = e;
-                return false;
-            }
-        }
+            => SnapshotSaveOperation.TryWriteSnapshotFile(snapshot, out path, out error, out exception);
 
         /// <summary>
         /// Restores the Addressables state from the latest automatic snapshot (saved immediately before
@@ -125,7 +122,7 @@ namespace AddressTeller.Editor
         /// <see cref="UndoLastApply()"/> のコア処理。settings を注入可能にしたオーバーロード（internal）。
         /// テストから、本番の <see cref="AddressableAssetSettingsDefaultObject.Settings"/> に一切触れずに
         /// 重複 guid 検出による中止経路を検証できるようにする（<see cref="SaveSnapshot(AddressableAssetSettings)"/>
-        /// と同じ意図）。
+        /// と同じ意図）。計算と書き込みは <see cref="UndoLastApplyOperation"/> が担い、ここは Refresh・確認・ログだけを行う。
         /// </summary>
         /// <param name="refresh">
         /// ダイアログより前に呼ぶ AssetDatabase.Refresh の注入点。null なら Refresh しない（テスト用）。
@@ -145,59 +142,47 @@ namespace AddressTeller.Editor
             if (!AssetDatabaseRefreshGate.TryRefresh("Undo Last Apply", refresh, isCompiling))
                 return;
 
-            // 同一 guid が2つ以上のグループにまたがって存在する状態のまま Diff/RestoreExactWithRemoval まで
-            // 進めると、settings.FindAssetEntry の先勝ちで片方だけに作用してしまう（Diff 自体は重複耐性化済みだが、
-            // それは「例外を出さない」だけで、この状態のまま復元してよいという意味ではない）。ダイアログより前に
-            // 検出して中止する。
-            if (DuplicateAssetEntryDetector.LogAndReturnTrueIfDuplicates(settings, "Undo Last Apply"))
-                return;
-
-            var path = AddressTellerAutoSnapshotService.FindLatestAuto();
-            if (string.IsNullOrEmpty(path))
+            var plan = UndoLastApplyOperation.Plan(settings, rules);
+            switch (plan.State)
             {
-                Debug.LogWarning("[AddressTeller] No auto snapshot found. Run Apply All or Apply with Validate once to create one.");
-                return;
+                case UndoLastApplyPlanState.SettingsLoadFailed:
+                    // Plan のゲートはログを出さない。ここで1回だけログする。
+                    AddressTellerSettings.EnsureLoaded();
+                    return;
+
+                case UndoLastApplyPlanState.DuplicateAssetEntry:
+                    DuplicateAssetEntryDetector.LogDuplicates(plan.DuplicateDetails, "Undo Last Apply");
+                    return;
+
+                case UndoLastApplyPlanState.NoAutoSnapshot:
+                    Debug.LogWarning("[AddressTeller] No auto snapshot found. Run Apply All or Apply with Validate once to create one.");
+                    return;
+
+                case UndoLastApplyPlanState.LoadFailed:
+                    Debug.LogWarning($"[AddressTeller] AutoSnapshot: {plan.LoadError}");
+                    return;
+
+                case UndoLastApplyPlanState.NoChanges:
+                    Debug.Log("[AddressTeller] No changes since the last Apply.");
+                    return;
             }
 
-            var snapshot = AddressTellerAutoSnapshotService.LoadAuto(path);
-            if (snapshot == null) return;
-
-            var current = AddressTellerSnapshotService.Capture(settings);
-            var diff = AddressTellerSnapshotService.Diff(current, snapshot);
-            if (diff.IsEmpty)
-            {
-                Debug.Log("[AddressTeller] No changes since the last Apply.");
-                return;
-            }
-
-            // 削除追従の所有権判定（ownedGroups）は、有効/無効に関わらず全ルールを対象にする。
-            // ルールが Off でも過去に付与されたエントリの所属グループは一貫して所有下として扱うため
-            // （RemoveEntriesForDeletedAssets と同じ考え方）。
-            var setup = RuleEvaluationPipeline.BuildSetup(settings, rules ?? RuleCollector.CollectRules());
-            var ownedGroups = setup.OwnedGroups;
-            var removable = diff.Removed.Where(e => ownedGroups.Contains(e.GroupName)).ToList();
-            var keptCount = diff.Removed.Count - removable.Count;
-
-            // Restore は存在しないアセットなどをスキップするため、スキップされる分は件数に含めず別に示す。
-            var skippedAdded = AddressTellerSnapshotService.CountSkippedOnRestore(diff.Added, settings);
-            var skippedChanged = AddressTellerSnapshotService.CountSkippedOnRestore(diff.Changed.Select(c => c.After), settings);
-            var skippedCount = skippedAdded + skippedChanged;
-
+            var skippedCount = plan.SkippedAddedCount + plan.SkippedChangedCount;
             var message =
-                $"Restore state before the last Apply ({Path.GetFileName(path)}).\n\n" +
-                $"Entries to add: {diff.Added.Count - skippedAdded}\n" +
-                $"Entries to remove: {removable.Count}\n" +
-                $"Entries to change: {diff.Changed.Count - skippedChanged}\n\n" +
+                $"Restore state before the last Apply ({plan.SnapshotFileName}).\n\n" +
+                $"Entries to add: {plan.Diff.Added.Count - plan.SkippedAddedCount}\n" +
+                $"Entries to remove: {plan.Removable.Count}\n" +
+                $"Entries to change: {plan.Diff.Changed.Count - plan.SkippedChangedCount}\n\n" +
                 (skippedCount > 0 ? $"{skippedCount} entry/entries will be skipped (asset no longer exists or is not imported yet, or the group is missing).\n\n" : "") +
                 "The AssetDatabase was refreshed first; if auto-apply on import is ON, that refresh may already have run the automatic apply for changed assets.\n\n" +
-                (keptCount > 0 ? $"{keptCount} entry/entries in unowned groups will be kept.\n\n" : "") +
+                (plan.KeptCount > 0 ? $"{plan.KeptCount} entry/entries in unowned groups will be kept.\n\n" : "") +
                 // ルールの Configure() が1件でも失敗していると ownedGroups が不完全な可能性がある
                 // （本来所有しているはずのグループが「未検出」として扱われうる）ことをユーザーに明示する。
                 // RuleCollector.CollectRules() は無効化中のルールも含むため、Project Settings で無効化しても
                 // この警告は解除されない（ルールの Configure() 自体を修正する必要がある）旨も添える。
-                (setup.ConfigureFailures.Count > 0
-                    ? $"Warning: {setup.ConfigureFailures.Count} rule(s) failed to configure; some groups may not be recognized as managed.\n"
-                        + $"{string.Join("; ", setup.ConfigureFailures.Select(f => f.Message))}\n"
+                (plan.ConfigureFailures.Count > 0
+                    ? $"Warning: {plan.ConfigureFailures.Count} rule(s) failed to configure; some groups may not be recognized as managed.\n"
+                        + $"{string.Join("; ", plan.ConfigureFailures)}\n"
                         + "Disabling the rule in Project Settings will not resolve this; fix the rule's Configure() instead.\n\n"
                     : "") +
                 "Restores in Exact mode; labels added after the snapshot was taken may be removed.";
@@ -205,22 +190,25 @@ namespace AddressTeller.Editor
             if (!AddressTellerDialogs.s_confirm("Undo Last Apply", message, "Restore", "Cancel"))
                 return;
 
-            // スキップされるエントリを「復元した」件数に数えない（復元後は状態が変わるため事前に数える）。
-            var restoredCount = snapshot.Entries.Count - AddressTellerSnapshotService.CountSkippedOnRestore(snapshot.Entries, settings);
+            var result = UndoLastApplyOperation.Execute(settings, plan);
+            switch (result.Outcome)
+            {
+                case UndoLastApplyOutcome.SettingsLoadFailed:
+                    // Execute のゲートが EnsureLoaded でログ済み。
+                    return;
 
-            var issues = AddressTellerSnapshotService.RestoreExactWithRemoval(snapshot, settings, removable.Select(e => e.Guid));
-            foreach (var issue in issues)
+                case UndoLastApplyOutcome.DuplicateAssetEntry:
+                    DuplicateAssetEntryDetector.LogDuplicates(result.DuplicateDetails, "Undo Last Apply");
+                    return;
+
+                case UndoLastApplyOutcome.PlanNotReady:
+                    return;
+            }
+
+            foreach (var issue in result.Issues)
                 Debug.LogWarning($"[AddressTeller] {issue}");
 
-            Debug.Log($"[AddressTeller] Last Apply undone ({Path.GetFileName(path)}): {restoredCount} of {snapshot.Entries.Count} entries, {removable.Count} removed, {issues.Count} issue(s)");
-        }
-
-        /// <summary>AddressTellerSettings.SnapshotFolder を絶対パスに解決し、フォルダがなければ作成する。</summary>
-        private static string GetSnapshotFolder()
-        {
-            var path = AddressTellerSettings.GetSnapshotFolderAbsolutePath();
-            Directory.CreateDirectory(path);
-            return path;
+            Debug.Log($"[AddressTeller] Last Apply undone ({plan.SnapshotFileName}): {result.RestoredCount} of {result.EntryCount} entries, {result.RemovedCount} removed, {result.Issues.Count} issue(s)");
         }
     }
 }

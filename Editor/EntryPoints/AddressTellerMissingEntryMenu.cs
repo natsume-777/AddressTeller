@@ -79,10 +79,15 @@ namespace AddressTeller.Editor
             if (!packageCheck.Checked)
                 Debug.LogWarning($"[AddressTeller] Could not check for unresolved packages ({packageCheck.Error}); the unresolved-package warning cannot be shown. Continuing without it.");
 
-            var result = MissingAssetEntryRepairService.Execute(settings, entries => confirm(entries, packageCheck), packageCheck);
+            // 確認関数には、Plan の対象一覧と照合結果を渡す（ファサードも同じ Execute を使い、confirm の中で PlanId を照合する）。
+            var result = MissingAssetEntryRepairService.Execute(settings, plan => confirm(plan.Targets, plan.PackageCheck), packageCheck);
 
             switch (result.Outcome)
             {
+                case MissingAssetRepairOutcome.SettingsLoadFailed:
+                    // Execute のゲートが EnsureLoaded でログ済み。
+                    break;
+
                 case MissingAssetRepairOutcome.NothingToRemove:
                     Debug.Log(result.PendingImportCount > 0
                         ? $"[AddressTeller] No entries for missing assets were found ({result.PendingImportCount} entry/entries skipped because their assets are on disk but not imported yet)."
