@@ -34,7 +34,6 @@ namespace AddressTeller.Editor
         internal static AddressTellerOperationResult Begin(string operation)
         {
             s_packageVersion ??= AddressTellerSnapshotService.GetPackageVersion();
-            if (s_editorPid == 0) s_editorPid = Process.GetCurrentProcess().Id;
 
             return new AddressTellerOperationResult
             {
@@ -42,8 +41,18 @@ namespace AddressTeller.Editor
                 Operation = operation,
                 OperationId = Guid.NewGuid().ToString("N"),
                 StartedAtUtc = NowUtc(),
-                EditorPid = s_editorPid,
+                EditorPid = EditorPid,
             };
+        }
+
+        /// <summary>この Editor のプロセス ID。</summary>
+        internal static int EditorPid
+        {
+            get
+            {
+                if (s_editorPid == 0) s_editorPid = Process.GetCurrentProcess().Id;
+                return s_editorPid;
+            }
         }
 
         /// <summary>終了時刻を入れる。</summary>
@@ -95,7 +104,8 @@ namespace AddressTeller.Editor
         /// <summary>表示用の件数上限を正規化する（負は 0 として扱う）。</summary>
         internal static int NormalizeLimit(int detailLimit) => Math.Max(0, detailLimit);
 
-        private static string NowUtc() => DateTime.UtcNow.ToString("o");
+        /// <summary>現在時刻（UTC、ISO 8601）。ファサードが呼び出しの開始時刻を取るときにも使う。</summary>
+        internal static string NowUtc() => DateTime.UtcNow.ToString("o");
 
         // ---------------------------------------------------------------------------------
         // 部品への変換（切り詰めはここで行う）
@@ -328,10 +338,7 @@ namespace AddressTeller.Editor
             SetIssues(result, dryRun.Issues, limit);
             result.PlannedChanges = ToChangeSet(dryRun.Diff, limit, result);
 
-            var items = new List<AddressTellerResultItem>();
-            items.AddRange((dryRun.GroupsToCreate ?? Array.Empty<string>()).Select(GroupToCreateItem));
-            items.AddRange((dryRun.UnmatchedInDeclaredFolders ?? Array.Empty<string>()).Select(UnmatchedAssetItem));
-            SetItems(result, items, limit);
+            SetItems(result, DryRunItems(dryRun), limit);
 
             var changes = result.PlannedChanges;
             result.Outcome = AddressTellerOutcomes.Executed;
@@ -351,6 +358,31 @@ namespace AddressTeller.Editor
             result.Summary.Text = $"{operation}: {result.Summary.IssueCount} {Plural(result.Summary.IssueCount, "issue", "issues")}, "
                 + $"{result.Summary.NoticeCount} {Plural(result.Summary.NoticeCount, "notice", "notices")} (check exit code {checkExitCode}).";
             return Finish(result);
+        }
+
+        /// <summary>
+        /// Validate の結果（dry-run 版）。問題と通知は <paramref name="dryRun"/> の Issues から、作成予定のグループと宣言フォルダ内の
+        /// 未登録アセットは Items（GroupToCreate / UnmatchedAsset）に、ルールを適用したときの変更は PlannedChanges に載せる。
+        /// <c>CheckCLI</c> と同じ dry-run の結果を使うので、<paramref name="checkExitCode"/>（<c>CheckCLI</c> と同じ判定）と食い違わない
+        /// （終了コード 1 の「ルールを適用すると Addressables が変わる」の中身が PlannedChanges）。
+        /// </summary>
+        internal static AddressTellerOperationResult FromValidation(string operation, DryRunResult dryRun, int checkExitCode, int detailLimit)
+        {
+            var limit = NormalizeLimit(detailLimit);
+            var result = FromValidation(operation, dryRun.Issues, checkExitCode, limit);
+
+            result.PlannedChanges = ToChangeSet(dryRun.Diff, limit, result);
+            SetItems(result, DryRunItems(dryRun), limit);
+            return result;
+        }
+
+        /// <summary>dry-run の結果のうち、変更でも問題でもない項目（作成予定のグループ、宣言フォルダ内の未登録アセット）。</summary>
+        private static List<AddressTellerResultItem> DryRunItems(DryRunResult dryRun)
+        {
+            var items = new List<AddressTellerResultItem>();
+            items.AddRange((dryRun.GroupsToCreate ?? Array.Empty<string>()).Select(GroupToCreateItem));
+            items.AddRange((dryRun.UnmatchedInDeclaredFolders ?? Array.Empty<string>()).Select(UnmatchedAssetItem));
+            return items;
         }
 
         /// <summary>宣言フォルダの下にあるのにどのルールにもマッチしなかったアセット（ListUnmatchedAssets）の結果。</summary>

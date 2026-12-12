@@ -320,7 +320,7 @@ Details
 **値の語彙**:
 
 - `Outcome`: `"Previewed"`（何も書いていない。`PlanId` が確認用の Plan を指す）、`"NoChanges"`（やることが無い。プレビューの `NoChanges` は `PlanId` を持たず、実行呼び出しの結果は実行した Plan の `PlanId` を持つ）、`"Executed"`（完了。読み取り専用の操作もこれを返す）、`"Refused"`（前提を満たさず何も書いていない。`RefusalReason` を参照）、`"Failed"`（例外またはキャンセルで終わった。`WriteStarted` が true なら部分適用の可能性があり、`PartiallyApplied` を参照）。
-- `RefusalReason`（`Outcome` が `"Refused"` のときだけ入る。設定ファイルが壊れていれば `SettingsLoadFailed`、ラベル台帳が壊れていれば `LedgerLoadFailed` で、`Message` に読み込みゲートが返した理由が入る）: `PlayMode`、`Compiling`、`Updating`、`AddressablesNotConfigured`、`SettingsLoadFailed`、`LedgerLoadFailed`、`RuleConfigureFailed`、`ValidationFailed`、`DuplicateAssetEntry`、`SnapshotSaveFailed`、`SnapshotLoadFailed`、`NoUndoTarget`、`PathOutOfScope`、`OwnershipUnknown`、`PlanMismatch`、`Reentrant`、`UnresolvedPackages`、`AutoSnapshotProtected`。いずれも `AddressTellerRefusalReasons` の `const string` です（`Outcome` の値は `AddressTellerOutcomes`）。このため承認テストのベースラインがすべての値を記録します。
+- `RefusalReason`（`Outcome` が `"Refused"` のときだけ入る。設定ファイルが壊れていれば `SettingsLoadFailed`、ラベル台帳が壊れていれば `LedgerLoadFailed` で、`Message` に読み込みゲートが返した理由が入る）: `PlayMode`、`Compiling`、`Updating`、`AddressablesNotConfigured`、`SettingsLoadFailed`、`LedgerLoadFailed`、`RuleConfigureFailed`、`ValidationFailed`、`DuplicateAssetEntry`、`SnapshotSaveFailed`、`SnapshotLoadFailed`、`NoUndoTarget`、`PathOutOfScope`、`InvalidArgument`、`OwnershipUnknown`、`PlanMismatch`、`Reentrant`、`UnresolvedPackages`、`AutoSnapshotProtected`。いずれも `AddressTellerRefusalReasons` の `const string` です（`Outcome` の値は `AddressTellerOutcomes`）。このため承認テストのベースラインがすべての値を記録します。
 - `Entries[].ChangeType`: `"Added"` / `"Removed"` / `"Changed"`。`Entries[]` は削除、変更、追加の順で、それぞれ `Guid` の Ordinal 順に並びます。切り詰めたときに影響の大きいものが残るようにするためです。
 - `Entries[].Note`: 操作が入れる自由記述のヒント。入れない操作では空です。`RemoveEntriesForMissingAssets` では、エントリがキャッシュしているアセットパス（`Path`）の分類で、`"UnderAssets"`・`"UnderPackages"`・`"NoCachedPath"` のいずれかです。
 - `Items[].Kind`（開いた語彙）: `"RestoreSkipped"`（`Reason` は `InvalidEntry`・`GroupNotFound`・`Missing`・`PendingImport`）、`"RestoreIssue"`（Plan が予告しなかった問題）、`"UnusedLabel"`、`"RemovedLabel"`、`"GroupToCreate"`、`"KeptBecauseExists"`、`"KeptBecausePendingImport"`、`"UnmatchedAsset"`。`Id` は `Kind` によって GUID・ラベル名・グループ名・アセットパスのいずれかです。`Items[]` は `Kind`、`Id`（Ordinal）の順に並びます。
@@ -329,7 +329,7 @@ Details
 
 **フィールド**:
 
-- `PlannedChanges` は、Plan または読み取り専用のプレビューが「変わる」と言っている内容です。`AppliedChanges` は実行後に測った実際の変化です。両者が等しいとき `PlannedMatchesActual` が true になります。どちらも[レポート出力](#5-レポート出力json--junit-xml)の `Drift[]` とは別の概念です。`Drift[]` は `CheckCLI` が報告する「ルールと Addressables の、まだ適用されていない差」で、`PlannedChanges` は 1 つの操作がこれから書こうとしている内容です。
+- `PlannedChanges` は、Plan または読み取り専用のプレビューが「変わる」と言っている内容です（`Validate` も埋めます。ルールを適用したときに Addressables に起きる変更で、チェックの終了コード 1 の中身にあたります）。`AppliedChanges` は実行後に測った実際の変化です。両者が等しいとき `PlannedMatchesActual` が true になります。どちらも[レポート出力](#5-レポート出力json--junit-xml)の `Drift[]` とは別の概念です。`Drift[]` は `CheckCLI` が報告する「ルールと Addressables の、まだ適用されていない差」で、`PlannedChanges` は 1 つの操作がこれから書こうとしている内容です。
 - `Summary.IssueCount`・`Summary.NoticeCount`・`Summary.ItemCount`・`Summary.ItemCounts[]`、および `PlannedChanges` / `AppliedChanges` の `*Count` は常に全件の数です。呼び出し側の詳細件数の上限で配列を切り詰めたときは `Truncated` が true になり、配列には上記の並び順の先頭の要素だけが入ります。
 - `Issues[]` の `Path` / `Status` / `Blocking` / `Ok` の意味はレポートの `Issues[]` と同じです。問題（`Ok` が false）が先に並びます。
 - `Details.CheckExitCode`（`Validate` 操作）は、同じ状態で `CheckCLI` が返す終了コードです。結果にはデータとして載せるだけで、`CheckCLI` のプロセスの終了コードとは別物であり、自動化 API では変わりません。

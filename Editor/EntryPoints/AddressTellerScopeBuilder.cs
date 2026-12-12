@@ -25,29 +25,7 @@ namespace AddressTeller.Editor
             Func<string, bool> isFolder,
             Func<string, IEnumerable<string>> findAssetsUnderFolder)
         {
-            var expanded = new HashSet<string>(StringComparer.Ordinal);
-
-            foreach (var path in selectedPaths ?? Array.Empty<string>())
-            {
-                if (string.IsNullOrEmpty(path)) continue;
-
-                if (isFolder(path))
-                {
-                    expanded.Add(path);
-
-                    foreach (var assetPath in findAssetsUnderFolder(path) ?? Array.Empty<string>())
-                    {
-                        if (!string.IsNullOrEmpty(assetPath))
-                            expanded.Add(assetPath);
-                    }
-                }
-                else
-                {
-                    expanded.Add(path);
-                }
-            }
-
-            return expanded.OrderBy(p => p, StringComparer.Ordinal).ToList();
+            return ScopedPreviewComputation.ExpandFolders(selectedPaths, isFolder, findAssetsUnderFolder);
         }
 
         /// <summary>絞り込みスコープ付きのウィンドウタイトルを組み立てる。</summary>
@@ -65,8 +43,7 @@ namespace AddressTeller.Editor
         {
             if (!isRuleFiltered) return null;
 
-            return "Rule filtering is active; entry removal predictions for entries under other rules are not shown. " +
-                   "Use Apply All / Validate to see the final result across all rules.";
+            return ScopedPreviewComputation.RuleFilterNotice;
         }
     }
 }

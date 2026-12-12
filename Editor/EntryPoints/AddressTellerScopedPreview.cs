@@ -20,10 +20,7 @@ namespace AddressTeller.Editor
         {
             if (!AddressTellerSettings.EnsureLoaded()) return;
 
-            var paths = AssetDatabase.GetAllAssetPaths();
-            var rules = new[] { rule };
-
-            var dryRun = AddressTellerSnapshotService.BuildPredictedSnapshot(settings, paths, rules);
+            var dryRun = ScopedPreviewComputation.BuildRuleDryRun(settings, rule);
 
             var title = AddressTellerScopeBuilder.BuildScopeTitle(
                 "AddressTeller Preview", $"Rule: {rule.GetType().Name}");
@@ -41,11 +38,7 @@ namespace AddressTeller.Editor
         {
             if (!AddressTellerSettings.EnsureLoaded()) return;
 
-            var paths = AddressTellerScopeBuilder.ExpandFolders(
-                selectedPaths,
-                AssetDatabase.IsValidFolder,
-                folder => AssetDatabase.FindAssets("", new[] { folder })
-                    .Select(AssetDatabase.GUIDToAssetPath));
+            var paths = ScopedPreviewComputation.ExpandFoldersInProject(selectedPaths);
 
             var rules = RuleCollector.CollectEnabledRules();
 
@@ -66,16 +59,8 @@ namespace AddressTeller.Editor
         {
             if (!AddressTellerSettings.EnsureLoaded()) return;
 
-            var memberPaths = group.entries
-                .Select(e => AssetDatabase.GUIDToAssetPath(e.guid))
-                .Where(p => !string.IsNullOrEmpty(p))
-                .ToList();
-
-            var paths = AddressTellerScopeBuilder.ExpandFolders(
-                memberPaths,
-                AssetDatabase.IsValidFolder,
-                folder => AssetDatabase.FindAssets("", new[] { folder })
-                    .Select(AssetDatabase.GUIDToAssetPath));
+            var memberPaths = ScopedPreviewComputation.CollectGroupMemberPaths(group, out _);
+            var paths = ScopedPreviewComputation.ExpandFoldersInProject(memberPaths);
 
             var rules = RuleCollector.CollectEnabledRules();
 

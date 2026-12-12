@@ -379,10 +379,7 @@ namespace AddressTeller.Editor
             // 評価が行われない（DuplicateAssetEntry / SettingsUnavailable）、宣言が抜ける（RuleConfigureFailed）、
             // 配下を数えない（DeclaredFolderMissing）ときは、一覧が不完全。0 件と言い切らない。
             // issues 全件のログは Validate の役目なので、ここでは出さない。
-            var incomplete = issues.Any(i => i.Status == ValidationStatus.DuplicateAssetEntry
-                || i.Status == ValidationStatus.SettingsUnavailable
-                || i.Status == ValidationStatus.RuleConfigureFailed
-                || i.Status == ValidationStatus.DeclaredFolderMissing);
+            var incomplete = ScopedPreviewComputation.IsUnmatchedListIncomplete(issues);
             if (incomplete)
                 Debug.LogWarning("[AddressTeller] The list of unmatched assets is incomplete because some rules or declared folders " +
                     "could not be evaluated. Run Tools/AddressTeller/Validate to see why.");

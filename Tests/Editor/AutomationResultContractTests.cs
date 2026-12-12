@@ -181,7 +181,7 @@ namespace AddressTeller.Editor.Tests
                 {
                     "PlayMode", "Compiling", "Updating", "AddressablesNotConfigured", "SettingsLoadFailed", "LedgerLoadFailed",
                     "RuleConfigureFailed", "ValidationFailed", "DuplicateAssetEntry", "SnapshotSaveFailed", "SnapshotLoadFailed",
-                    "NoUndoTarget", "PathOutOfScope", "OwnershipUnknown", "PlanMismatch", "Reentrant", "UnresolvedPackages", "AutoSnapshotProtected",
+                    "NoUndoTarget", "PathOutOfScope", "InvalidArgument", "OwnershipUnknown", "PlanMismatch", "Reentrant", "UnresolvedPackages", "AutoSnapshotProtected",
                 },
                 AddressTellerRefusalReasons.All);
             Assert.AreEqual(AddressTellerRefusalReasons.All.Length, AddressTellerRefusalReasons.All.Distinct().Count());

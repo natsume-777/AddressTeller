@@ -52,7 +52,7 @@ namespace AddressTeller.Editor
         /// <summary>The label ledger file could not be loaded. Needs a human to repair it.</summary>
         public const string LedgerLoadFailed = "LedgerLoadFailed";
 
-        /// <summary>A rule's <c>Configure()</c> threw (compile error or inconsistent settings). Needs a human.</summary>
+        /// <summary>A rule's <c>Configure()</c> threw (an exception in the rule's code, or inconsistent settings). Needs a human.</summary>
         public const string RuleConfigureFailed = "RuleConfigureFailed";
 
         /// <summary><c>validateFirst</c> found a blocking problem. Show the <c>Validate</c> result to a human.</summary>
@@ -70,8 +70,11 @@ namespace AddressTeller.Editor
         /// <summary>There is no automatic snapshot to undo to. Do nothing and tell a human.</summary>
         public const string NoUndoTarget = "NoUndoTarget";
 
-        /// <summary>A path argument is outside the allowed folder or does not match the snapshot naming rule. Fix the argument.</summary>
+        /// <summary>A path argument is outside the allowed folder, does not exist, or does not match the snapshot naming rule. Fix the argument.</summary>
         public const string PathOutOfScope = "PathOutOfScope";
+
+        /// <summary>An argument names something that does not exist (a group or a rule class). Fix the argument.</summary>
+        public const string InvalidArgument = "InvalidArgument";
 
         /// <summary>Group ownership could not be determined for a managed clear. Ask a human to confirm.</summary>
         public const string OwnershipUnknown = "OwnershipUnknown";
@@ -98,7 +101,7 @@ namespace AddressTeller.Editor
         {
             PlayMode, Compiling, Updating, AddressablesNotConfigured, SettingsLoadFailed, LedgerLoadFailed,
             RuleConfigureFailed, ValidationFailed, DuplicateAssetEntry, SnapshotSaveFailed, SnapshotLoadFailed,
-            NoUndoTarget, PathOutOfScope, OwnershipUnknown, PlanMismatch, Reentrant, UnresolvedPackages,
+            NoUndoTarget, PathOutOfScope, InvalidArgument, OwnershipUnknown, PlanMismatch, Reentrant, UnresolvedPackages,
             AutoSnapshotProtected,
         };
     }

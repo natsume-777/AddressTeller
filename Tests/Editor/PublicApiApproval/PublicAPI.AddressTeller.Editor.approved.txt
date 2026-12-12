@@ -1,3 +1,17 @@
+static class AddressTeller.Editor.AddressTellerAutomation
+  Method static AddressTeller.Editor.AddressTellerOperationResult CompareSnapshotWithCurrent(System.String snapshotPath, System.Nullable<System.Int32> detailLimit = null)
+  Method static AddressTeller.Editor.AddressTellerOperationResult CompareSnapshots(System.String beforePath, System.String afterPath, System.Nullable<System.Int32> detailLimit = null)
+  Method static System.String Describe()
+  Method static AddressTeller.Editor.AddressTellerOperationResult Explain(System.Collections.Generic.IReadOnlyList<System.String> paths, System.Nullable<System.Int32> detailLimit = null)
+  Method static System.String GetLastResultJson()
+  Method static AddressTeller.Editor.AddressTellerOperationResult ListSnapshots(System.Boolean includeAuto = true, System.Nullable<System.Int32> detailLimit = null)
+  Method static AddressTeller.Editor.AddressTellerOperationResult ListUnmatchedAssets(System.Nullable<System.Int32> detailLimit = null)
+  Method static AddressTeller.Editor.AddressTellerOperationResult PreviewAssets(System.Collections.Generic.IReadOnlyList<System.String> paths, System.Nullable<System.Int32> detailLimit = null)
+  Method static AddressTeller.Editor.AddressTellerOperationResult PreviewGroup(System.String groupName, System.Nullable<System.Int32> detailLimit = null)
+  Method static AddressTeller.Editor.AddressTellerOperationResult PreviewRule(System.String ruleClassName, System.Nullable<System.Int32> detailLimit = null)
+  Method static AddressTeller.Editor.AddressTellerOperationResult RefreshAssetDatabase()
+  Method static AddressTeller.Editor.AddressTellerOperationResult Validate(System.Boolean failOnUnmatched = false, System.Nullable<System.Int32> detailLimit = null)
+
 sealed class AddressTeller.Editor.AddressTellerChangeSet
   Constructor ()
   Field System.Int32 AddedCount
@@ -164,6 +178,7 @@ static class AddressTeller.Editor.AddressTellerRefusalReasons
   Field static const System.String AutoSnapshotProtected = "AutoSnapshotProtected"
   Field static const System.String Compiling = "Compiling"
   Field static const System.String DuplicateAssetEntry = "DuplicateAssetEntry"
+  Field static const System.String InvalidArgument = "InvalidArgument"
   Field static const System.String LedgerLoadFailed = "LedgerLoadFailed"
   Field static const System.String NoUndoTarget = "NoUndoTarget"
   Field static const System.String OwnershipUnknown = "OwnershipUnknown"
