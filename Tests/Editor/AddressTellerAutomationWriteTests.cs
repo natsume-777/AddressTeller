@@ -769,6 +769,18 @@ namespace AddressTeller.Editor.Tests
             Assert.IsFalse(File.Exists(_resultFilePath));
         }
 
+        [Test]
+        public void SaveSnapshot_Executed_HasAnEmptyPlanId()
+        {
+            AddEntry(GuidOf(Prefab("Foo.prefab")), StubGroup, "Foo");
+
+            var result = AddressTellerAutomation.SaveSnapshot();
+
+            Assert.AreEqual(AddressTellerOutcomes.Executed, result.Outcome, result.Message);
+            Assert.IsEmpty(result.PlanId, "SaveSnapshot は planId を取らず、確認するプランが無いので PlanId は空。");
+            Assert.IsEmpty(result.RequestedPlanId);
+        }
+
         private static void BreakSettingsFile()
         {
             File.WriteAllText(AddressTellerSettingsAsset.AbsoluteFilePath, "not a settings file");

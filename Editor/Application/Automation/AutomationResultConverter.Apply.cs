@@ -189,7 +189,7 @@ namespace AddressTeller.Editor
             if (plan == null) throw new ArgumentNullException(nameof(plan));
             if (executed == null) throw new ArgumentNullException(nameof(executed));
             var result = Begin(SnapshotSaveOperation.OperationKind);
-            result.PlanId = plan.Fingerprint;
+            // SaveSnapshot は planId を受け取らない 1 段階の操作で、確認するプランが無いので PlanId は空のまま（定義は「渡し返すためのもの」）。
             result.RequestedPlanId = requestedPlanId ?? string.Empty;
 
             switch (executed.Outcome)
