@@ -79,7 +79,7 @@
 - Snapshot Restore と `Undo Last Apply` が、アセットの存在しない GUID のエントリを作り直さなくなった。従来はそうした GUID に対して `CreateOrMoveEntry` を呼んでおり、パスが解決できない場合は `ReadOnly` の placeholder エントリを、削除直後でパスが引ける場合は通常のエントリを作っていた。今後はそのエントリをスキップし、issues に報告する（アセットが戻ったら再度 Restore する旨の一言つき。ディスクにはあるが未インポートのアセットは、Refresh してから再度 Restore するよう促す別の文言で報告する）。Snapshot Manager からの Restore と `Undo Last Apply` は、確認ダイアログの前に `AssetDatabase.Refresh()` を呼ぶ。これは観測できる挙動の変化である。従来は削除済みアセットのエントリを戻していた復元が、そのエントリを残さず、報告に出すようになる。
 - `Undo Last Apply` の確認ダイアログが、追加・変更されないエントリ（スキップされるもの）まで件数に含めていた。スキップ件数を別行で示すようにした。完了ログも同様に `X of N entries` と表示する。
 - Snapshot Manager の Restore 完了表示が、スキップしたエントリも復元件数に数えていた。`Restored X of N entry/entries` と表示するようにした。
-- 衝突相手のアセットが存在しないアドレスの `DuplicateAddress` メッセージで、その旨を示し、`Tools/AddressTeller/Remove Entries for Missing Assets...` へ誘導するようにした。
+- 衝突相手のアセットが存在しないアドレスの `DuplicateAddress` メッセージで、その旨を示し、`Tools/AddressTeller/Remove Entries for Missing Assets...` へ誘導するようにした。ディスク上にあるが取り込み前のアセットは、その旨と AssetDatabase を更新するよう促す注記を付ける。
 - 結果ウィンドウの **Apply with this content** ボタン（Apply All / Apply with Validate の確認ダイアログの
   「Details」ボタンから開く）は、押したときに計画を計算し直し、ウィンドウが示している計画と同じときだけ適用するようになった。
   従来は、クリックした時点のプロジェクトの状態をそのまま適用していたため、ウィンドウを開いている間に起きた変更が、

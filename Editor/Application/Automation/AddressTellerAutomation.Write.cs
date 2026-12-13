@@ -36,7 +36,7 @@ namespace AddressTeller.Editor
                 if (preview.Outcome != AddressTellerOutcomes.Previewed) return preview;
 
                 var executed = SnapshotSaveOperation.Execute(ctx.Settings, plan, refreshAssetDatabase: false);
-                var result = AutomationResultConverter.FromSnapshotSaveResult(plan, executed, limit, requestedPlanId: null);
+                var result = AutomationResultConverter.FromSnapshotSaveResult(plan, executed, limit);
                 result.OperationId = ctx.OperationId;
 
                 if (executed.Outcome == SnapshotSaveOutcome.Saved)

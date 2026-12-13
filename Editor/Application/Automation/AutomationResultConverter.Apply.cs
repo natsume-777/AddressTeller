@@ -177,6 +177,8 @@ namespace AddressTeller.Editor
             }
 
             result.Outcome = AddressTellerOutcomes.Previewed;
+            // この PlanId はファサードの外へは出ない（SaveSnapshot は planId を受け取らない 1 段階の操作で、
+            // ファサードはこの結果を内部の中間値として使い、実行結果だけを返す）。
             result.PlanId = plan.Fingerprint;
             result.Details.SnapshotEntryCount = plan.EntryCount;
             result.Summary.Text = $"SaveSnapshot preview: {plan.EntryCount} {Plural(plan.EntryCount, "entry", "entries")} will be saved. Nothing in Addressables changes.";
@@ -184,13 +186,12 @@ namespace AddressTeller.Editor
         }
 
         /// <summary>Save Snapshot の実行結果。保存したファイルは Snapshots に載せる（種別は Manual）。</summary>
-        internal static AddressTellerOperationResult FromSnapshotSaveResult(SnapshotSavePlan plan, SnapshotSaveResult executed, int detailLimit, string requestedPlanId)
+        internal static AddressTellerOperationResult FromSnapshotSaveResult(SnapshotSavePlan plan, SnapshotSaveResult executed, int detailLimit)
         {
             if (plan == null) throw new ArgumentNullException(nameof(plan));
             if (executed == null) throw new ArgumentNullException(nameof(executed));
             var result = Begin(SnapshotSaveOperation.OperationKind);
-            // SaveSnapshot は planId を受け取らない 1 段階の操作で、確認するプランが無いので PlanId は空のまま（定義は「渡し返すためのもの」）。
-            result.RequestedPlanId = requestedPlanId ?? string.Empty;
+            // SaveSnapshot は planId を受け取らない 1 段階の操作で、確認するプランが無いので PlanId / RequestedPlanId は空のまま。
 
             switch (executed.Outcome)
             {

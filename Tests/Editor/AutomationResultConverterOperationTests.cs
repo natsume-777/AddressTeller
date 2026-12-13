@@ -333,11 +333,12 @@ namespace AddressTeller.Editor.Tests
             Assert.AreEqual(1, preview.Details.SnapshotEntryCount);
             Assert.IsEmpty(FilesIn(string.Empty).Where(f => f.EndsWith(".json")).ToArray(), "Plan は書かない。");
 
-            var executed = AutomationResultConverter.FromSnapshotSaveResult(plan, SnapshotSaveOperation.Execute(Settings, plan), Limit, plan.Fingerprint);
+            var executed = AutomationResultConverter.FromSnapshotSaveResult(plan, SnapshotSaveOperation.Execute(Settings, plan), Limit);
 
             Assert.AreEqual(AddressTellerOutcomes.Executed, executed.Outcome);
             Assert.IsFalse(executed.WriteStarted, "Addressables には書かない。");
-            Assert.AreEqual(plan.Fingerprint, executed.RequestedPlanId);
+            Assert.IsEmpty(executed.PlanId, "確認するプランが無いので PlanId は空。");
+            Assert.IsEmpty(executed.RequestedPlanId, "SaveSnapshot は planId を受け取らない。");
             Assert.AreEqual("Manual", executed.Snapshots.Single().Kind);
         }
 

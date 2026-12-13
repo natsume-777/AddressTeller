@@ -90,7 +90,8 @@ While the version is `0.x`, breaking changes may land in a minor release; each o
 - The Snapshot Manager's Restore completion message counted skipped entries as restored. It now reads
   `Restored X of N entry/entries`.
 - When an asset that collides on an address no longer exists, the `DuplicateAddress` message says so and points to
-  `Tools/AddressTeller/Remove Entries for Missing Assets...`.
+  `Tools/AddressTeller/Remove Entries for Missing Assets...`; an asset that is on disk but not imported yet is marked
+  as such, with a hint to refresh the AssetDatabase.
 - The result window's **Apply with this content** button (reached through the "Details" button of the
   Apply All / Apply with Validate confirmation dialog) now recomputes the plan when it is pressed and applies only if it is the
   same as the one the window shows. Before, it applied whatever the project looked like at the click, so a change made
