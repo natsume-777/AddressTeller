@@ -73,7 +73,7 @@ namespace AddressTeller.Editor
         /// <summary>A path argument is outside the allowed folder, does not exist, or does not match the snapshot naming rule. Fix the argument.</summary>
         public const string PathOutOfScope = "PathOutOfScope";
 
-        /// <summary>An argument names something that does not exist (a group or a rule class). Fix the argument.</summary>
+        /// <summary>An argument names something that does not exist (a group, a rule class, or an enum value). Fix the argument.</summary>
         public const string InvalidArgument = "InvalidArgument";
 
         /// <summary>Group ownership could not be determined for a managed clear. Ask a human to confirm.</summary>

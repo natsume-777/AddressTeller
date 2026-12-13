@@ -28,6 +28,68 @@ While the version is `0.x`, breaking changes may land in a minor release; each o
   same address, and the `DuplicateAddress` report does not go away on its own. Cancel the dialog if a branch switch is
   in progress, and install or fix any unresolved package first. Git LFS files that are not fetched yet remain as
   broken assets with their GUID, so they are not listed. See [Apply & Operations: Troubleshooting](Documentation~/operations.md#troubleshooting).
+- `AddressTellerAutomation` (namespace `AddressTeller.Editor`): a static facade for driving AddressTeller from code that
+  runs in the Editor, such as an AI agent or a script. Every operation returns an `AddressTellerOperationResult`
+  (`ToJson()`, `SchemaVersion` 1) and never throws: a precondition that is not met is `Refused` with a `RefusalReason`,
+  an unexpected exception is `Failed`. Methods must be called on the main thread, and each operation that returns a
+  result, except `RefreshAssetDatabase`, takes an optional `detailLimit` that cuts the detail arrays of the result (the counts stay totals; `Truncated` says when something
+  was cut).
+  - Read operations, which never write: `Validate` (its `Details.CheckExitCode` is the exit code `CheckCLI` returns for
+    the same state), `ListUnmatchedAssets`, `PreviewAssets`, `PreviewGroup`, `PreviewRule`, `Explain`, `ListSnapshots`,
+    `CompareSnapshots` and `CompareSnapshotWithCurrent`.
+  - Two-step operations: `ApplyAll`, `UndoLastApply`, `ClearAll`, `RestoreSnapshot`, `RemoveUnusedManagedLabels`,
+    `RemoveEntriesForMissingAssets` and `DeleteSnapshot`. Without `planId` they are a preview: nothing is written, and
+    the result carries a `PlanId`. With the `PlanId` of that preview they compute the plan again and execute it only
+    if it is the same; otherwise they are `Refused` with `PlanMismatch` and return the new plan with a summary of how it
+    differs. A `PlanId` is a check, not a human's approval. `ClearAll` and `RemoveEntriesForMissingAssets` save a
+    snapshot under `SnapshotFolder/Clear/` first; `ApplyAll` saves one under `SnapshotFolder/Auto/` when
+    `AutoSnapshotBeforeApplyAll` is on, so that `UndoLastApply` can return to it. Only an executing call writes
+    `Library/AddressTeller/LastOperationResult.json`, so a result whose return value was lost can be recovered.
+  - `SaveSnapshot` (adds a snapshot file, takes no `planId`), `RefreshAssetDatabase` (imports files changed outside the
+    Editor; a single step, because importing can trigger Auto-apply on import), `GetLastResultJson` (reads the
+    last-result file) and `Describe` (returns the operations, the vocabulary of `Outcome` and `RefusalReason` with a
+    recommended action for each, the workflow and the settings that matter, as JSON; English only and not part of the
+    compatibility contract).
+  - The result type and its parts, and the vocabularies `AddressTellerOutcomes` and `AddressTellerRefusalReasons`, are
+    public. `Outcome` and `RefusalReason` are open vocabularies (see the
+    [Compatibility Policy](Documentation~/compatibility.md#10-automation-api-result-json)).
+  - See [Automation API](Documentation~/automation.md) for the safety model, the recommended workflow, how to recover a
+    result, how to undo each operation, and an example with the Unity CLI.
+- The Snapshot Manager window has a **Delete** button. After a confirmation dialog it deletes the selected snapshot
+  file (and its `.meta` when the snapshot folder is inside `Assets/`) and logs it as a Warning. Automatic snapshots can be
+  deleted this way too; the dialog says that deleting the newest one makes `Undo Last Apply` go back to an older
+  state. An open Snapshot Manager window also refreshes its list when the automation API saves or deletes a snapshot.
+
+### Changed
+
+- **BREAKING**: When Addressables has no writable group (for example it only has read-only groups), AddressTeller no
+  longer creates a "Default Local Group". `GroupDefault()` is now resolved with the same selection as
+  `AddressableAssetSettings.DefaultGroup` but without its side effects: reading that property creates a group when no
+  writable one exists, and it was read whenever a `GroupDefault()` rule was evaluated (including by `Validate`,
+  `CheckCLI` and the previews) and by the Project Settings page, so a dry run could write to the project. In that state, an
+  asset a `GroupDefault()` rule matches is now reported as `ValidationStatus.DefaultGroupUnavailable` (`IsOk=false`) and
+  nothing is written for it. For a project in that state where a `GroupDefault()` rule matches an asset, `CheckCLI` now exits with
+  code 2 instead of 0 or 1, and `ApplyAllCLI` / `ApplyWithValidateCLI` exit with code 2 instead of 0. `DefaultGroupUnavailable`
+  is blocking, so Apply with Validate (menu and CLI) and `AddressTellerAutomation.ApplyAll` with `validateFirst` true (the
+  default) stop the whole run, not just the affected asset. A project that
+  has at least one writable group is not affected. If you hit this, create a writable group in the Addressables Groups window.
+- **BREAKING**: With `AutoCreateMissingGroups` on and no writable group to copy from (the same state as above), `Apply`
+  can no longer create a missing group, so it reports `ValidationStatus.GroupCreationFailed` and writes nothing for the
+  affected assets; before, it first created a "Default Local Group" to copy from. The dry run now says the same: `Validate`,
+  the menu previews, Explain and `CheckCLI` report `GroupCreationFailed` (`IsOk=false`) instead of
+  `GroupWillBeCreated` (`IsOk=true`, a notice). For a project in that state where a rule naming a group that does not
+  exist matches an asset, `CheckCLI` now exits with code 2 instead of 1, and `ApplyAllCLI` / `ApplyWithValidateCLI` exit with code 2
+  instead of 0. `GroupCreationFailed` is blocking, so Apply with Validate (menu and CLI) and
+  `AddressTellerAutomation.ApplyAll` with `validateFirst` true (the default) stop the whole run, not just the affected asset. Create the group by hand, or a writable group to copy from.
+- `Undo Last Apply` goes back to the latest snapshot in `SnapshotFolder/Auto/` whoever took it. An execution of
+  `AddressTellerAutomation.ApplyAll` saves into the same folder, so after one, `Undo Last Apply` from the menu goes back
+  only to the state before that run, and the API's snapshots count toward `AutoSnapshotRetention` like the menu's
+  (10 by default).
+- `MaxStaleRemovalsPerRun` does not stop a `PlanId`-confirmed `AddressTellerAutomation.ApplyAll`: its preview reports
+  the count (`Details.StaleRemovalCount`) and `Details.ExceedsConfiguredLimit` instead, and the limit stays a safety
+  valve for the non-interactive paths.
+- `AddressTellerExplainReport`, `AddressTellerExplainAsset` and `AddressTellerExplainRule` are public again, as the types behind
+  the `Explain` operation's result.
 
 ### Fixed
 
@@ -44,6 +106,13 @@ While the version is `0.x`, breaking changes may land in a minor release; each o
   `Restored X of N entry/entries`.
 - When an asset that collides on an address no longer exists, the `DuplicateAddress` message says so and points to
   `Tools/AddressTeller/Remove Entries for Missing Assets...`.
+- The result window's **Apply with this content** button (reached through the "Details" button of the
+  Apply All / Apply with Validate confirmation dialog) now recomputes the plan when it is pressed and applies only if it is the
+  same as the one the window shows. Before, it applied whatever the project looked like at the click, so a change made
+  while the window was open was applied without being shown. If something changed, nothing is written and the window
+  is reopened with the current content (or, when nothing is left to apply, a message says so). A rule whose address
+  depends on something that changes between evaluations, such as the time or a random number, never gives the same plan
+  twice, so it cannot be applied from this button.
 
 ## [0.8.0] - 2026-11-14
 

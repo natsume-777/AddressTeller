@@ -86,7 +86,7 @@ Both settings from steps 2 and 3 default to off. See [Apply & Operations](Docume
 Safety nets for rule mistakes:
 
 - **Declared folders are checked.** A folder named in `Match.InFolder`, `Match.InFolderByGuid` or the fixed prefix of `Match.Glob` that does not exist (a typo, or a moved folder) is reported as a blocking `DeclaredFolderMissing` issue, and stale entry cleanup is suspended for that run. See [Writing Rules: Declared Folders](Documentation~/writing-rules.md#declared-folders).
-- **Deletions can be capped.** Set `Max stale removals per run` in `Project Settings > AddressTeller` and a non-interactive run (auto-apply on import, `ApplyAllCLI`, `ApplyWithValidateCLI`) that would remove more entries than that removes none of them and reports it instead. The default `0` means no cap. See [Apply & Operations: Project Settings](Documentation~/operations.md#project-settings).
+- **Deletions can be capped.** Set `Max stale removals per run` in `Project Settings > AddressTeller` and a non-interactive run (auto-apply on import, `ApplyAllCLI`, `ApplyWithValidateCLI`) that would remove more entries than that removes none of them and reports it instead. The default `0` means no cap. The cap guards runs nobody confirms, so it does not stop a `PlanId`-confirmed run of the [automation API](Documentation~/automation.md#safety-model), whose preview reports `ExceedsConfiguredLimit` instead. See [Apply & Operations: Project Settings](Documentation~/operations.md#project-settings).
 - **Rules can be tested.** `RuleInspector.Verify` checks an expectation table (asset path to expected group, address and labels) in an ordinary EditMode test, without an Addressables project. See [Writing Rules: Testing](Documentation~/writing-rules.md#testing).
 
 `Unmatched` is a report, not a failure: assets under a declared folder that no rule gave an address or label are listed by `Tools/AddressTeller/Show Unmatched Assets` (and in the `Unmatched[]` list of a JSON report), and a rule narrowed by type or extension (like the one above) leaves the rest of its folder there by design.
@@ -97,12 +97,46 @@ To assign to the Addressables DefaultGroup, use `GroupDefault()` instead of `Gro
 
 A rule's labels are written only when its address wins for the asset: if a narrower, higher-priority rule (lower `Order`) takes over an asset's address, the broader rule's labels are not written for it. To attach a label whatever address rule wins, put it in a separate `AnyGroup()` rule (see [Writing Rules](Documentation~/writing-rules.md#anygroup)).
 
-If you define rule classes in a custom assembly, add `AddressTeller.Core` to your asmdef's `references` — the whole rule-authoring surface (`AddressRuleBase`, `IAddressRuleBuilder`, `Match`, `Naming`, `AssetContext`) lives there. Add `AddressTeller.Editor` as well only if the same assembly also calls the operational APIs (`AddressTellerService`, `ValidationResult`, snapshots, reports); those are in `AddressTeller.Editor` but expose Core types in their signatures, so referencing `AddressTeller.Editor` always means referencing `AddressTeller.Core` too.
+If you define rule classes in a custom assembly, add `AddressTeller.Core` to your asmdef's `references` — the whole rule-authoring surface (`AddressRuleBase`, `IAddressRuleBuilder`, `Match`, `Naming`, `AssetContext`) lives there. Add `AddressTeller.Editor` as well only if the same assembly also calls the operational APIs (`AddressTellerService`, `AddressTellerAutomation`, `ValidationResult`, snapshots, reports); those are in `AddressTeller.Editor` but expose Core types in their signatures, so referencing `AddressTeller.Editor` always means referencing `AddressTeller.Core` too.
 
 Do not place rule classes in an assembly whose asmdef references `nunit.framework` (e.g. an EditMode test assembly) — AddressTeller's rule collection silently excludes any such assembly (no warning), so those rules would never run. Put them in an ordinary Editor asmdef instead.
 
+## Automation (AI agents and scripts)
+
+`AddressTellerAutomation` lets code running in the Editor, such as an AI agent or a script, inspect and change the project's Addressables in two steps: a preview that writes nothing and returns a `PlanId`, then an execution that passes that `PlanId` back. Every operation returns an `AddressTellerOperationResult` that serializes with `ToJson()`.
+
+```csharp
+using AddressTeller.Editor;
+using UnityEngine;
+
+// Run on the Editor's main thread (an Editor script, or `unity command script eval`).
+Debug.Log(AddressTellerAutomation.Describe());            // operations, vocabulary, workflow (JSON, English)
+AddressTellerAutomation.RefreshAssetDatabase();           // import files changed outside the Editor
+
+var preview = AddressTellerAutomation.ApplyAll();         // no planId: writes nothing
+Debug.Log(preview.Summary.Text);                          // show this and preview.Cautions to a human
+if (preview.Outcome == AddressTellerOutcomes.Previewed)
+{
+    var result = AddressTellerAutomation.ApplyAll(preview.PlanId);   // recomputed; runs only if unchanged
+    Debug.Log(result.ToJson());
+}
+```
+
+A `PlanId` only proves that the state is unchanged since the preview; it is not a human's approval, so show the preview to a human before executing. If you turned on "Auto-apply on import", imports write entries without going through this API at all. See [Automation API](Documentation~/automation.md) for the safety model, the recommended workflow, how to recover a result after a timeout, and how to undo each operation.
+
+Which entry point to use:
+
+| | Command line (`-executeMethod`) | `AddressTellerAutomation` | `AddressTellerService` |
+|---|---|---|---|
+| Runs from | batchmode, CI | code in an open Editor: an agent, a script, an Editor tool | your own Editor C# code |
+| Preview before writing | No. `CheckCLI` is a read-only dry run; the Apply entry points write | Yes, in two steps with a `PlanId` | No |
+| Result | Exit code, optional JSON / JUnit report | `AddressTellerOperationResult` (JSON) | A list of `ValidationResult` |
+| Count limit (`Max stale removals per run`) | Applies | Not applied to a `PlanId`-confirmed run; the preview reports `ExceedsConfiguredLimit` | `ApplyAll` applies it |
+| Automatic snapshot before an apply | No | Per the "Auto-snapshot before Apply" setting | No |
+
 ## Documentation
 
+- [Automation API](Documentation~/automation.md) — driving AddressTeller from an AI agent or a script in the Editor: safety model, two-step operations, recovering results, undoing each operation, Unity CLI examples
 - [Writing Rules](Documentation~/writing-rules.md) — `AddressRuleBase` authoring, `Match`/`Naming` helpers, `AssetContext`, evaluation behavior
 - [Apply & Operations](Documentation~/operations.md) — apply methods, CI integration, Project Settings, snapshots, troubleshooting, samples
 - [Design Decisions](Documentation~/design-decisions.md) — why addresses, labels, and groups behave the way they do

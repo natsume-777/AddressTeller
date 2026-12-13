@@ -29,6 +29,65 @@
   アドレスのまま残り、`DuplicateAddress` の報告が自然には消えないためである。ブランチ切替の途中のときは Cancel し、
   解決されていないパッケージは先に導入・修正する。取得前の Git LFS ファイルは GUID を持ったまま壊れた
   アセットとして残るため、一覧には出ない。[適用と運用: トラブルシューティング](Documentation~/operations.ja.md#トラブルシューティング)を参照。
+- `AddressTellerAutomation`（名前空間 `AddressTeller.Editor`）: Editor の中で動くコード（AI エージェントやスクリプトなど）から
+  AddressTeller を操作するための静的ファサード。どの操作も `AddressTellerOperationResult`（操作の結果。`ToJson()`、
+  `SchemaVersion` 1）を返し、例外は投げない。前提を満たさなければ `RefusalReason`（拒否の理由）つきの `Refused`（拒否）、
+  想定外の例外は `Failed`（失敗）になる。メソッドはメインスレッドで呼び、結果を返す操作は（`RefreshAssetDatabase` を除く）省略可能な `detailLimit` で
+  結果の詳細配列を切り詰められる（件数は常に全件の数で、切ったときは `Truncated` が示す）。
+  - 何も書かない読み取り操作: `Validate`（`Details.CheckExitCode` は、同じ状態で `CheckCLI` が返す終了コード）、
+    `ListUnmatchedAssets`、`PreviewAssets`、`PreviewGroup`、`PreviewRule`、`Explain`、`ListSnapshots`、
+    `CompareSnapshots`、`CompareSnapshotWithCurrent`。
+  - 2 段階操作: `ApplyAll`、`UndoLastApply`、`ClearAll`、`RestoreSnapshot`、`RemoveUnusedManagedLabels`、
+    `RemoveEntriesForMissingAssets`、`DeleteSnapshot`。`planId` なしはプレビューで、何も書かず、結果に `PlanId`
+    （計画の識別子）を載せる。そのプレビューの `PlanId` を渡すと、計画を計算し直し、同じときだけ実行する。違えば
+    `PlanMismatch` で `Refused` にし、新しい計画と、どこが違うかの要約を返す。`PlanId` は照合であって、人間の承認ではない。
+    `ClearAll` と `RemoveEntriesForMissingAssets` は先に `SnapshotFolder/Clear/` へ、`ApplyAll` は
+    `AutoSnapshotBeforeApplyAll` が ON のとき `SnapshotFolder/Auto/` へスナップショットを保存し、`UndoLastApply` で
+    戻せるようにする。実行呼び出しだけが `Library/AddressTeller/LastOperationResult.json` を書くので、返り値を
+    受け取り損ねた結果を回収できる。
+  - `SaveSnapshot`（スナップショットのファイルを足す。`planId` は取らない）、`RefreshAssetDatabase`（Editor の外で
+    変えられたファイルを取り込む。取り込みがインポート時の自動適用を起こしうるので、1 段階）、`GetLastResultJson`
+    （結果ファイルを読む）、`Describe`（操作、`Outcome`（結果の区分）と `RefusalReason` の語彙と推奨行動、ワークフロー、
+    判断に効く設定値を JSON で返す。英語のみで、互換性の契約の対象外）。
+  - 結果の型とその部品、語彙 `AddressTellerOutcomes` と `AddressTellerRefusalReasons` は public。`Outcome` と
+    `RefusalReason` は開いた語彙（[互換性ポリシー](Documentation~/compatibility.ja.md#10-automation-api-の結果-json)を参照）。
+  - 安全の考え方、推奨ワークフロー、結果の回収、各操作の戻し方、Unity CLI での例は
+    [自動化 API](Documentation~/automation.ja.md) を参照。
+- Snapshot Manager ウィンドウに **Delete** ボタンを追加した。確認ダイアログの後、選択したスナップショットのファイル
+  （スナップショットフォルダが `Assets/` 配下なら `.meta` も）を削除し、Warning としてログする。自動スナップショットも
+  この方法で削除でき、最新のものを消すと `Undo Last Apply` の戻り先が古い状態になることをダイアログで示す。自動化 API が
+  スナップショットを保存・削除したときも、開いている Snapshot Manager ウィンドウは一覧を更新する。
+
+### Changed
+
+- **BREAKING**: Addressables に書き込み可能なグループが無いとき（たとえば読み取り専用のグループしかないとき）、
+  AddressTeller は「Default Local Group」を作らなくなった。`GroupDefault()` は、`AddressableAssetSettings.DefaultGroup`
+  と同じ選び方で、その副作用なしに解決される。そのプロパティを読むと、書き込み可能なグループが無ければグループが作られ、
+  しかも `GroupDefault()` のルールを評価するたび（`Validate`・`CheckCLI`・プレビューを含む）と Project Settings ページが読んでいたため、
+  dry-run がプロジェクトに書き込むことがあった。この状態では、`GroupDefault()` のルールにマッチしたアセットは
+  `ValidationStatus.DefaultGroupUnavailable`（`IsOk=false`）と報告され、何も書き込まれない。この状態で `GroupDefault()` の
+  ルールがアセットにマッチするプロジェクトでは、`CheckCLI` の終了コードが 0 または 1 ではなく 2 に、`ApplyAllCLI` / `ApplyWithValidateCLI` の
+  終了コードが 0 ではなく 2 になる。`DefaultGroupUnavailable` はブロッキングなので、Validate つきの Apply（メニューと CLI）と、
+  `validateFirst` が true（既定）の `AddressTellerAutomation.ApplyAll` は、該当アセットだけでなく実行全体を止める。書き込み可能なグループが 1 つでもあるプロジェクトには影響しない。該当したら、
+  Addressables Groups ウィンドウで書き込み可能なグループを作る。
+- **BREAKING**: `AutoCreateMissingGroups` が ON で、コピー元にできる書き込み可能なグループが無いとき（上と同じ状態）、
+  Apply は存在しないグループを作れなくなった。該当アセットに `ValidationStatus.GroupCreationFailed` を報告し、何も書き込まない。
+  従来は、先に「Default Local Group」を作ってコピー元にしていた。dry-run も同じ結果を返すようになった。`Validate`、
+  メニューのプレビュー、Explain、`CheckCLI` が、`GroupWillBeCreated`（`IsOk=true`、通知）ではなく
+  `GroupCreationFailed`（`IsOk=false`）を報告する。この状態で、存在しないグループを指すルールがアセットにマッチするプロジェクトでは、
+  `CheckCLI` の終了コードが 1 ではなく 2 に、`ApplyAllCLI` / `ApplyWithValidateCLI` の終了コードが 0 ではなく 2 になる。
+  `GroupCreationFailed` はブロッキングなので、Validate つきの Apply（メニューと CLI）と、`validateFirst` が true（既定）の
+  `AddressTellerAutomation.ApplyAll` は、該当アセットだけでなく実行全体を止める。
+  グループは手で作るか、コピー元にできる書き込み可能なグループを作る。
+- `Undo Last Apply` は、誰が取ったものでも `SnapshotFolder/Auto/` の最新のスナップショットに戻す。
+  `AddressTellerAutomation.ApplyAll` の実行は同じフォルダに保存するので、その後にメニューから `Undo Last Apply` を
+  実行すると、戻る先はその実行の前の状態までになる。API のスナップショットも、メニューのものと同じように
+  `AutoSnapshotRetention`（既定 10）の件数に数えられる。
+- `MaxStaleRemovalsPerRun` は、`PlanId` で確認済みの `AddressTellerAutomation.ApplyAll` を止めない。代わりに
+  そのプレビューが件数（`Details.StaleRemovalCount`）と `Details.ExceedsConfiguredLimit` を報告する。この上限は
+  対話しない経路の安全弁のままである。
+- `AddressTellerExplainReport`、`AddressTellerExplainAsset`、`AddressTellerExplainRule` を、`Explain` 操作の結果の型として
+  public に戻した。
 
 ### Fixed
 
@@ -36,6 +95,12 @@
 - `Undo Last Apply` の確認ダイアログが、追加・変更されないエントリ（スキップされるもの）まで件数に含めていた。スキップ件数を別行で示すようにした。完了ログも同様に `X of N entries` と表示する。
 - Snapshot Manager の Restore 完了表示が、スキップしたエントリも復元件数に数えていた。`Restored X of N entry/entries` と表示するようにした。
 - 衝突相手のアセットが存在しないアドレスの `DuplicateAddress` メッセージで、その旨を示し、`Tools/AddressTeller/Remove Entries for Missing Assets...` へ誘導するようにした。
+- 結果ウィンドウの **Apply with this content** ボタン（Apply All / Apply with Validate の確認ダイアログの
+  「Details」ボタンから開く）は、押したときに計画を計算し直し、ウィンドウが示している計画と同じときだけ適用するようになった。
+  従来は、クリックした時点のプロジェクトの状態をそのまま適用していたため、ウィンドウを開いている間に起きた変更が、
+  見せられないまま適用されていた。何かが変わっていれば何も書かず、現在の内容でウィンドウを開き直す（適用するものが
+  残っていなければ、その旨を通知する）。時刻や乱数のように、評価のたびに変わるものでアドレスを決めるルールは、
+  同じ計画を 2 度出さないので、このボタンからは適用できない。
 
 ## [0.8.0] - 2026-11-14
 

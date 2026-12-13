@@ -133,7 +133,7 @@ namespace AddressTeller.Editor
                     + "a snapshot file name that does not follow the naming rule, or a path that does not exist.",
                 "Fix the argument (Message says which one). If a file was just added outside the Editor, call RefreshAssetDatabase first.");
             yield return Entry(AddressTellerRefusalReasons.InvalidArgument,
-                "An argument names something that does not exist: an Addressables group or a rule class.",
+                "An argument names something that does not exist: an Addressables group, a rule class, or an enum value (such as ClearScope or SnapshotRestoreMode).",
                 "Fix the argument (Message says which one; for a rule class it lists known names).");
             yield return Entry(AddressTellerRefusalReasons.OwnershipUnknown,
                 "Group ownership could not be determined for a managed clear.", "Ask a human to confirm.");
