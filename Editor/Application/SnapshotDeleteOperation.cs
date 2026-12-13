@@ -99,11 +99,11 @@ namespace AddressTeller.Editor
                 var fileGone = !File.Exists(plan.Path);
                 var error = $"Failed to delete '{plan.Path}': {e.Message}"
                     + (fileGone ? " The snapshot file itself was deleted, but its .meta file remains." : string.Empty);
-                return new SnapshotDeleteResult(SnapshotDeleteOutcome.WriteFailed, metaDeleted, error, e);
+                return new SnapshotDeleteResult(SnapshotDeleteOutcome.WriteFailed, metaDeleted, error, e, fileDeleted: fileGone);
             }
 
             if (refreshAssetDatabase) SnapshotFileHelper.RefreshIfInsideAssets(plan.Path);
-            return new SnapshotDeleteResult(SnapshotDeleteOutcome.Deleted, metaDeleted, null, null);
+            return new SnapshotDeleteResult(SnapshotDeleteOutcome.Deleted, metaDeleted, null, null, fileDeleted: true);
         }
     }
 
@@ -190,9 +190,10 @@ namespace AddressTeller.Editor
     /// <summary><see cref="SnapshotDeleteOperation.Execute"/> の結果。</summary>
     internal sealed class SnapshotDeleteResult
     {
-        internal SnapshotDeleteResult(SnapshotDeleteOutcome outcome, bool metaDeleted, string error, Exception exception)
+        internal SnapshotDeleteResult(SnapshotDeleteOutcome outcome, bool metaDeleted, string error, Exception exception, bool fileDeleted = false)
         {
             Outcome = outcome;
+            FileDeleted = fileDeleted;
             MetaDeleted = metaDeleted;
             Error = error;
             Exception = exception;
@@ -202,6 +203,12 @@ namespace AddressTeller.Editor
             => new SnapshotDeleteResult(outcome, false, null, null);
 
         public SnapshotDeleteOutcome Outcome { get; }
+
+        /// <summary>
+        /// スナップショットのファイル本体を消したか。<see cref="SnapshotDeleteOutcome.Deleted"/> では true、
+        /// <see cref="SnapshotDeleteOutcome.WriteFailed"/> では本体だけ消えて .meta の削除で失敗した場合に true。
+        /// </summary>
+        public bool FileDeleted { get; }
 
         /// <summary>.meta も消したか。</summary>
         public bool MetaDeleted { get; }

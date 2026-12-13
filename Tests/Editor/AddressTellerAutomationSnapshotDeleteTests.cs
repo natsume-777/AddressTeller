@@ -3,7 +3,9 @@ using System;
 using System.Collections.Generic;
 using System.IO;
 using System.Linq;
+using System.Text.RegularExpressions;
 using UnityEngine;
+using UnityEngine.TestTools;
 
 namespace AddressTeller.Editor.Tests
 {
@@ -23,6 +25,7 @@ namespace AddressTeller.Editor.Tests
         private Func<bool> _originalIsPlaying;
         private Func<UnityEditor.AddressableAssets.Settings.AddressableAssetSettings> _originalGetSettings;
         private string _originalResultFileOverride;
+        private Action<UnityEngine.Object> _originalSaveAssetIfDirty;
 
         [SetUp]
         public void SetUpAutomation()
@@ -30,6 +33,7 @@ namespace AddressTeller.Editor.Tests
             _originalIsPlaying = AutomationGuard.s_isPlaying;
             _originalGetSettings = AutomationGuard.s_getAddressableSettings;
             _originalResultFileOverride = LastOperationResultFile.s_pathOverride;
+            _originalSaveAssetIfDirty = AutomationAssetSaver.s_saveAssetIfDirty;
 
             _playing = false;
             AutomationPlanMemory.Clear();
@@ -46,6 +50,7 @@ namespace AddressTeller.Editor.Tests
             AutomationGuard.s_isPlaying = _originalIsPlaying;
             AutomationGuard.s_getAddressableSettings = _originalGetSettings;
             AutomationGuard.s_afterWriteStarted = null;
+            AutomationAssetSaver.s_saveAssetIfDirty = _originalSaveAssetIfDirty;
             LastOperationResultFile.s_pathOverride = _originalResultFileOverride;
             AutomationPlanMemory.Clear();
 
@@ -380,6 +385,63 @@ namespace AddressTeller.Editor.Tests
             Assert.IsFalse(preview.Cautions.Any(c => c.Contains("Clear snapshot")));
         }
 
+        [Test]
+        public void APathWithAFolderEndingInADotOrASpace_IsRefused_AsPathOutOfScope_AndDoesNotReachTheAutoSnapshot()
+        {
+            // Windows は区間の末尾のドット・空白を無視するので、"Auto." や "Auto " が Auto フォルダを指して保護をすり抜けうる。
+            var auto = WriteSnapshot("Auto", "AddressTellerSnapshot_AutoDot.json");
+
+            foreach (var folderName in new[] { "Auto.", "Auto ", "Auto..", "Clear.", "Sub " })
+            {
+                var viaTrailing = Path.Combine(SnapshotRoot, folderName, "AddressTellerSnapshot_AutoDot.json");
+
+                var preview = AddressTellerAutomation.DeleteSnapshot(viaTrailing);
+                var executing = AddressTellerAutomation.DeleteSnapshot(viaTrailing, "some-plan-id");
+
+                Assert.AreEqual(AddressTellerRefusalReasons.PathOutOfScope, preview.RefusalReason, folderName);
+                Assert.AreEqual(AddressTellerRefusalReasons.PathOutOfScope, executing.RefusalReason, folderName);
+            }
+
+            Assert.IsTrue(File.Exists(auto));
+        }
+
+        [Test]
+        public void TryResolveSnapshotPath_RefusesANameEndingInADotOrASpace_ButAcceptsDotsInsideANameAndDotSegments()
+        {
+            var file = "AddressTellerSnapshot_X.json";
+
+            Assert.IsFalse(AutomationPaths.TryResolveSnapshotPath(Path.Combine(SnapshotRoot, "Auto.", file), SnapshotRoot, out _, out var error));
+            StringAssert.Contains("ends with a dot or a space", error);
+            Assert.IsFalse(AutomationPaths.TryResolveSnapshotPath(SnapshotRoot + "/Auto /" + file, SnapshotRoot, out _, out _));
+            Assert.IsFalse(AutomationPaths.TryResolveSnapshotPath(SnapshotRoot + "\\Auto.\\" + file, SnapshotRoot, out _, out _));
+
+            Assert.IsTrue(AutomationPaths.TryResolveSnapshotPath(Path.Combine(SnapshotRoot, "Auto", file), SnapshotRoot, out _, out _));
+            Assert.IsTrue(AutomationPaths.TryResolveSnapshotPath(Path.Combine(SnapshotRoot, "a.b", file), SnapshotRoot, out _, out _));
+            Assert.IsTrue(AutomationPaths.TryResolveSnapshotPath(Path.Combine(SnapshotRoot, ".", "x", "..", file), SnapshotRoot, out _, out _), "'.' と '..' は区間として別に扱う。");
+        }
+
+        [Test]
+        public void Execute_WhenTheFileChangedToTheSameSize_IsStillPlanMismatch_AndKeepsTheFile()
+        {
+            var path = WriteSnapshot(null, "AddressTellerSnapshot_SameSize.json");
+            var preview = Preview(path);
+
+            // サイズを変えずに、中身だけを書き換える（指紋がサイズだけに頼っていないこと）。
+            var sizeBefore = new FileInfo(path).Length;
+            var original = File.ReadAllText(path);
+            var changed = original.Replace("\"A\"", "\"B\"");
+            Assert.AreNotEqual(original, changed, "前提: 書き換えが効いている。");
+            File.WriteAllText(path, changed);
+            Assert.AreEqual(sizeBefore, new FileInfo(path).Length, "前提: 同じサイズ。");
+
+            var result = AddressTellerAutomation.DeleteSnapshot(path, preview.PlanId);
+
+            Assert.AreEqual(AddressTellerOutcomes.Refused, result.Outcome);
+            Assert.AreEqual(AddressTellerRefusalReasons.PlanMismatch, result.RefusalReason);
+            Assert.IsTrue(File.Exists(path));
+            Assert.IsFalse(result.WriteStarted);
+        }
+
         // ---------------------------------------------------------------------------------
         // 共通の契約
         // ---------------------------------------------------------------------------------
@@ -446,6 +508,113 @@ namespace AddressTeller.Editor.Tests
 
             AssertNoDialogs();
             Assert.AreEqual(windowsBefore, Resources.FindObjectsOfTypeAll<UnityEditor.EditorWindow>().Length);
+        }
+
+        [Test]
+        public void Execute_DoesNotSaveAnyAddressablesAsset_SoUnsavedSettingsStayUnsaved()
+        {
+            var path = WriteSnapshot(null, "AddressTellerSnapshot_NoSave.json");
+            var preview = Preview(path);
+            var saved = new List<UnityEngine.Object>();
+            AutomationAssetSaver.s_saveAssetIfDirty = saved.Add;
+
+            var result = AddressTellerAutomation.DeleteSnapshot(path, preview.PlanId);
+
+            Assert.AreEqual(AddressTellerOutcomes.Executed, result.Outcome, result.Message);
+            Assert.IsEmpty(saved, "Addressables を触らない操作は、設定もグループも保存しない。");
+        }
+
+        [Test]
+        public void ItWorksWithoutAnAddressablesSettings_BecauseItNeitherReadsNorChangesAddressables()
+        {
+            var path = WriteSnapshot(null, "AddressTellerSnapshot_NoAddressables.json");
+            var preview = Preview(path);
+            AutomationGuard.s_getAddressableSettings = () => null;
+
+            var result = AddressTellerAutomation.DeleteSnapshot(path, preview.PlanId);
+
+            Assert.AreEqual(AddressTellerOutcomes.Executed, result.Outcome, result.Message);
+            Assert.IsFalse(File.Exists(path));
+        }
+
+        // 削除を失敗させるため、Running を書いた直後（削除の直前）に、削除を許さない共有モードでファイルを開いたままにする。
+        // Windows だけで成り立つ（他の OS は開いたままのファイルも消せる）。
+        private static FileStream HoldOpenWithoutDeleteShare(string path)
+            => new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.Read);
+
+        [Test]
+        public void Execute_WhenTheDeletionFails_IsFailed_WithRunningThenFailedInTheResultFile_AndSavesNothing()
+        {
+            Assume.That(Application.platform, Is.EqualTo(RuntimePlatform.WindowsEditor), "開いたままのファイルを消せないのは Windows の挙動。");
+            var path = WriteSnapshot(null, "AddressTellerSnapshot_Locked.json");
+            var preview = Preview(path);
+            var saved = new List<UnityEngine.Object>();
+            AutomationAssetSaver.s_saveAssetIfDirty = saved.Add;
+            FileStream held = null;
+            AddressTellerOperationResult running = null;
+            AutomationGuard.s_afterWriteStarted = () =>
+            {
+                running = ReadResultFile(_resultFilePath);
+                held = HoldOpenWithoutDeleteShare(path);
+            };
+            AddressTellerOperationResult result = null;
+
+            LogAssert.Expect(LogType.Error, new Regex(Regex.Escape($"[AddressTeller] {DeleteOp} Failed (operation ")));
+            try
+            {
+                result = AddressTellerAutomation.DeleteSnapshot(path, preview.PlanId);
+            }
+            finally
+            {
+                held?.Dispose();
+            }
+
+            Assert.AreEqual(AddressTellerOutcomes.Failed, result.Outcome);
+            Assert.IsTrue(result.WriteStarted, "削除に着手した後の失敗。");
+            Assert.IsFalse(result.PartiallyApplied, "Addressables は変えていない。");
+            Assert.IsTrue(File.Exists(path), "消せなかったファイルは残る。");
+            Assert.IsEmpty(saved, "失敗しても、無関係な保存はしない。");
+
+            Assert.IsEmpty(running.Outcome, "Running: 最終結果の前は Outcome が空。");
+            Assert.IsTrue(running.WriteStarted);
+            var recorded = ReadResultFile(_resultFilePath);
+            Assert.AreEqual(AddressTellerOutcomes.Failed, recorded.Outcome, "Running が最終の Failed に置き換わる。");
+            Assert.IsTrue(recorded.WriteStarted);
+            Assert.IsNotEmpty(recorded.FinishedAtUtc);
+            Assert.AreEqual(result.OperationId, recorded.OperationId);
+        }
+
+        [Test]
+        public void Execute_WhenOnlyTheMetaFileCannotBeDeleted_StillLogsTheDeletedFile_AndIsFailed()
+        {
+            Assume.That(Application.platform, Is.EqualTo(RuntimePlatform.WindowsEditor), "開いたままのファイルを消せないのは Windows の挙動。");
+            var folder = UseSnapshotFolderInsideAssets();
+            FileStream held = null;
+            try
+            {
+                AddEntry(FakeGuid(1), StubGroup, "A");
+                var path = Path.Combine(folder, "AddressTellerSnapshot_MetaLocked.json");
+                File.WriteAllText(path, Capture().ToJson());
+                File.WriteAllText(path + ".meta", "fileFormatVersion: 2\nguid: " + Guid.NewGuid().ToString("N") + "\nTextScriptImporter:\n  externalObjects: {}\n");
+                var preview = Preview(path);
+                AutomationGuard.s_afterWriteStarted = () => held = HoldOpenWithoutDeleteShare(path + ".meta");
+                AddressTellerOperationResult result = null;
+
+                LogAssert.Expect(LogType.Error, new Regex(Regex.Escape($"[AddressTeller] {DeleteOp} Failed (operation ")));
+                CaptureLogs(() => result = AddressTellerAutomation.DeleteSnapshot(path, preview.PlanId), out _, out var warnings);
+
+                Assert.AreEqual(AddressTellerOutcomes.Failed, result.Outcome);
+                Assert.IsFalse(File.Exists(path), "本体は消えた。");
+                Assert.IsTrue(File.Exists(path + ".meta"));
+                // ファサードは GetFullPath で正規化したパス（Windows では区切りが "\\"）をログに出す。Application.dataPath 由来の "/" 区切りとは文字列が違う。
+                var fullPath = Path.GetFullPath(path);
+                Assert.AreEqual(1, warnings.Count(w => w.Contains("Deleted snapshot file") && w.Contains(fullPath)), "本体を消したことは、失敗でも Warning に残す。");
+            }
+            finally
+            {
+                held?.Dispose();
+                CleanUpInsideAssets(folder);
+            }
         }
 
         [Test]
@@ -553,6 +722,38 @@ namespace AddressTeller.Editor.Tests
             Assert.IsTrue(changed);
             Assert.IsFalse(File.Exists(path));
             StringAssert.Contains("automatic snapshot", ConfirmCalls.Single().Message);
+            StringAssert.Contains("older snapshot", ConfirmCalls.Single().Message, "最新の Auto を消すと Undo の戻り先が古くなることを伝える。");
+        }
+
+        [Test]
+        public void Window_Delete_WhenOnlyTheMetaFileCannotBeDeleted_StillLogsTheDeletedFile()
+        {
+            Assume.That(Application.platform, Is.EqualTo(RuntimePlatform.WindowsEditor), "開いたままのファイルを消せないのは Windows の挙動。");
+            var folder = UseSnapshotFolderInsideAssets();
+            FileStream held = null;
+            try
+            {
+                AddEntry(FakeGuid(1), StubGroup, "A");
+                var path = Path.Combine(folder, "AddressTellerSnapshot_WindowMetaLocked.json");
+                File.WriteAllText(path, Capture().ToJson());
+                File.WriteAllText(path + ".meta", "fileFormatVersion: 2\nguid: " + Guid.NewGuid().ToString("N") + "\nTextScriptImporter:\n  externalObjects: {}\n");
+                held = HoldOpenWithoutDeleteShare(path + ".meta");
+                ConfirmAnswer = true;
+                var changed = false;
+
+                LogAssert.Expect(LogType.Error, new Regex(Regex.Escape("[AddressTeller] Delete Snapshot: Failed to delete the snapshot")));
+                CaptureLogs(() => changed = AddressTellerSnapshotManagerWindow.DeleteSnapshot(InfoOf(path)), out _, out var warnings);
+
+                Assert.IsTrue(changed, "ファイル本体は消えたので、一覧は作り直す。");
+                Assert.IsFalse(File.Exists(path));
+                Assert.AreEqual(1, warnings.Count(w => w.Contains("Deleted snapshot file") && w.Contains(path)));
+                Assert.AreEqual(1, NoticeCalls.Count, "失敗は人に知らせる。");
+            }
+            finally
+            {
+                held?.Dispose();
+                CleanUpInsideAssets(folder);
+            }
         }
 
         [Test]

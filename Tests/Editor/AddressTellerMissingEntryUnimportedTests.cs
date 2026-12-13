@@ -45,10 +45,18 @@ namespace AddressTeller.Editor.Tests
         private AddressableAssetSettings _settings;
         private AddressableAssetGroup _group;
         private readonly List<string> _writtenPaths = new List<string>();
+        private string _originalSnapshotFolder;
+        private string _snapshotRoot;
 
         [SetUp]
         public void SetUp()
         {
+            // 修復メニューは削除前に SnapshotFolder/Clear へスナップショットを書くため、本番のフォルダを汚さないよう一時フォルダへ差し替える。
+            _originalSnapshotFolder = AddressTellerSettings.SnapshotFolder;
+            _snapshotRoot = Path.Combine(Path.GetTempPath(), "AddressTellerMissingEntryUnimportedTests_" + Guid.NewGuid().ToString("N"));
+            Directory.CreateDirectory(_snapshotRoot);
+            AddressTellerSettings.SnapshotFolder = _snapshotRoot;
+
             _settings = AddressTellerTestSettingsFactory.CreateInMemory(FakeConfigFolder, "AddressTellerMissingEntryUnimportedTestSettings");
             _group = _settings.CreateGroup("UnimportedGroup", false, false, false, null);
 
@@ -62,6 +70,9 @@ namespace AddressTeller.Editor.Tests
         public void TearDown()
         {
             LogAssert.ignoreFailingMessages = false;
+
+            AddressTellerSettings.SnapshotFolder = _originalSnapshotFolder;
+            if (Directory.Exists(_snapshotRoot)) Directory.Delete(_snapshotRoot, true);
 
             // 未インポートのファイルを残さない。先にディスクから消し、その後にフォルダごと消して Refresh する。
             foreach (var path in _writtenPaths)

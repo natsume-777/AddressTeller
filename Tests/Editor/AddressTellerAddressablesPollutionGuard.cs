@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.IO;
+using System.Linq;
 using NUnit.Framework;
 using UnityEditor;
 using UnityEditor.AddressableAssets;
@@ -41,6 +42,11 @@ namespace AddressTeller.Editor.Tests
         private byte[] _labelLedgerBytesBefore;
         private string _labelLedgerTempOverridePath;
 
+        // 既定の保存先（プロジェクトルート直下の AddressTellerSnapshots/）のファイル一覧。テストが本番のスナップショットフォルダへ
+        // 書いていないことを、実行前後の差で確かめる（実行前から在るファイルは差に入らない。消しもしない）。
+        private string _defaultSnapshotFolder;
+        private HashSet<string> _snapshotFilesBefore;
+
         [OneTimeSetUp]
         public void CaptureBaselineAndDisablePostprocessor()
         {
@@ -63,6 +69,10 @@ namespace AddressTeller.Editor.Tests
                     _groupJsonBefore[group] = EditorJsonUtility.ToJson(group);
                 }
             }
+
+            _defaultSnapshotFolder = Path.GetFullPath(Path.Combine(
+                Path.GetDirectoryName(Application.dataPath), AddressTellerSettings.DefaultSnapshotFolder));
+            _snapshotFilesBefore = ListSnapshotFolderFiles(_defaultSnapshotFolder);
 
             // 本番の AddressTeller 設定ファイルをバイト列として退避する（不在なら null）。
             _addressTellerSettingsPath = AddressTellerSettingsAsset.AbsoluteFilePath;
@@ -159,7 +169,15 @@ namespace AddressTeller.Editor.Tests
 
             var addressablesPolluted = settingsPolluted || sortSettingsPolluted || groupsPolluted;
 
-            if (addressablesPolluted || addressTellerSettingsPolluted || labelLedgerPolluted)
+            // スナップショットフォルダは復元しない（実行前の一覧との差を報告するだけ。ファイルは消さない）。
+            var snapshotFilesAfter = ListSnapshotFolderFiles(_defaultSnapshotFolder);
+            var addedSnapshotFiles = snapshotFilesAfter.Except(_snapshotFilesBefore, StringComparer.OrdinalIgnoreCase)
+                .OrderBy(f => f, StringComparer.Ordinal).ToList();
+            var removedSnapshotFiles = _snapshotFilesBefore.Except(snapshotFilesAfter, StringComparer.OrdinalIgnoreCase)
+                .OrderBy(f => f, StringComparer.Ordinal).ToList();
+            var snapshotFolderPolluted = addedSnapshotFiles.Count > 0 || removedSnapshotFiles.Count > 0;
+
+            if (addressablesPolluted || addressTellerSettingsPolluted || labelLedgerPolluted || snapshotFolderPolluted)
             {
                 var causes = new List<string>();
                 if (addressablesPolluted)
@@ -174,6 +192,11 @@ namespace AddressTeller.Editor.Tests
                 if (labelLedgerPolluted)
                 {
                     causes.Add("ProjectSettings/AddressTellerLabelLedger.json の内容");
+                }
+
+                if (snapshotFolderPolluted)
+                {
+                    causes.Add("本番のスナップショットフォルダ（" + AddressTellerSettings.DefaultSnapshotFolder + "/）のファイル");
                 }
 
                 var message = "EditMode テストが" + string.Join(" または ", causes) + "を変更した。" +
@@ -198,8 +221,39 @@ namespace AddressTeller.Editor.Tests
                         "テストクラスがないか確認せよ。";
                 }
 
+                if (snapshotFolderPolluted)
+                {
+                    message += $" スナップショットフォルダのファイルは復元しない（増えた {addedSnapshotFiles.Count} 件、減った {removedSnapshotFiles.Count} 件）。" +
+                        "AddressTellerSettings.SnapshotFolder を一時フォルダへ切り替えずに、スナップショットを書く操作を呼んでいる" +
+                        "テストクラスがないか確認せよ。";
+                    if (addedSnapshotFiles.Count > 0)
+                        message += " 増えたファイル: " + string.Join(", ", addedSnapshotFiles.Take(10)) + (addedSnapshotFiles.Count > 10 ? ", ..." : string.Empty) + "。";
+                    if (removedSnapshotFiles.Count > 0)
+                        message += " 減ったファイル: " + string.Join(", ", removedSnapshotFiles.Take(10)) + (removedSnapshotFiles.Count > 10 ? ", ..." : string.Empty) + "。";
+                }
+
                 Assert.Fail(message);
             }
+        }
+
+        /// <summary>
+        /// スナップショットフォルダ配下のファイルを、フォルダからの相対パスで列挙する。フォルダが無ければ空。
+        /// 列挙に失敗したときは警告を出して空として扱う（安全網が本体のテスト結果を壊さないため）。
+        /// </summary>
+        private static HashSet<string> ListSnapshotFolderFiles(string folder)
+        {
+            var files = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+            try
+            {
+                if (!Directory.Exists(folder)) return files;
+                foreach (var file in Directory.GetFiles(folder, "*", SearchOption.AllDirectories))
+                    files.Add(file.Substring(folder.Length).TrimStart(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar).Replace('\\', '/'));
+            }
+            catch (Exception ex)
+            {
+                Debug.LogWarning($"[AddressTeller] スナップショットフォルダの一覧取得に失敗した ('{folder}'): {ex.Message}");
+            }
+            return files;
         }
 
         /// <summary>

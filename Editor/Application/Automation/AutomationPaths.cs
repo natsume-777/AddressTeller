@@ -103,6 +103,18 @@ namespace AddressTeller.Editor
                 return false;
             }
 
+            // Windows は区間の末尾のドット・空白を無視する（"Auto." は "Auto" と同じフォルダを指す）。GetFullPath の後では畳まれて
+            // 見分けがつかず、Auto の保護（フォルダ名での判定）をすり抜けうるので、元の入力で弾く。"." と ".." は区間として別に扱う。
+            foreach (var segment in path.Trim().Split('/', '\\'))
+            {
+                if (segment.Length == 0 || segment == "." || segment == "..") continue;
+                if (segment[segment.Length - 1] == '.' || segment[segment.Length - 1] == ' ')
+                {
+                    error = $"'{path}' has a folder or file name that ends with a dot or a space. Use a path returned by ListSnapshots.";
+                    return false;
+                }
+            }
+
             string full;
             string folder;
             try

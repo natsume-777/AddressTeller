@@ -365,7 +365,7 @@ namespace AddressTeller.Editor
         /// </summary>
         /// <remarks>
         /// <para>
-        /// Addressables is not changed, so <see cref="AddressTellerOperationResult.PlannedChanges"/> and
+        /// Addressables is neither changed nor saved (unsaved Addressables settings stay unsaved), so <see cref="AddressTellerOperationResult.PlannedChanges"/> and
         /// <see cref="AddressTellerOperationResult.AppliedChanges"/> stay empty, and no snapshot is taken first (the file is the snapshot):
         /// <c>PreExecutionSnapshotPath</c> stays empty. The plan covers the path and the file's content, so a file that changed after the preview
         /// is a <c>PlanMismatch</c>. The deleted file is logged as a warning, and each run as one line. The same <c>PlanId</c>, saving and
@@ -386,7 +386,8 @@ namespace AddressTeller.Editor
         public static AddressTellerOperationResult DeleteSnapshot(string path, string planId = null, int? detailLimit = null)
         {
             var requested = NormalizePlanId(planId);
-            return AutomationGuard.Run(nameof(DeleteSnapshot), AutomationRequirements.Addressables, ctx =>
+            // Addressables は触らないので、設定ファイルとラベル台帳が読めることだけを要求する。
+            return AutomationGuard.Run(nameof(DeleteSnapshot), AutomationRequirements.Settings, ctx =>
             {
                 var folder = AddressTellerSettings.GetSnapshotFolderAbsolutePath();
 
@@ -409,13 +410,16 @@ namespace AddressTeller.Editor
                     {
                         // 実行前スナップショットは取らない（消す対象がスナップショット）。削除の直前に Running を書く。Refresh は呼ばない。
                         var executed = SnapshotDeleteOperation.Execute(plan, () => markWriteStarted(null), refreshAssetDatabase: false);
-                        if (executed.Outcome == SnapshotDeleteOutcome.Deleted)
+                        // 本体を消したなら（.meta の削除で失敗した場合も）、消したことを Warning で残す。
+                        if (executed.FileDeleted)
                             Debug.LogWarning(EntryRemovalLog.SnapshotDeleted(plan.Path, AutomationResultConverter.SnapshotKindOf(plan.Path, folder)));
                         // 削除の途中で失敗しても、ファイルは消えているかもしれない。一覧を作り直させる。
                         if (executed.Outcome == SnapshotDeleteOutcome.Deleted || executed.Outcome == SnapshotDeleteOutcome.WriteFailed)
                             SnapshotFilesChanged.Notify();
                         return (applied, limit) => AutomationResultConverter.FromSnapshotDeleteResult(plan, executed, folder, requested);
-                    });
+                    },
+                    // スナップショットのファイルだけを消す。Addressables は読まず、保存もしない。
+                    touchesAddressables: false);
             }, requested);
         }
 

@@ -489,7 +489,7 @@ namespace AddressTeller.Editor
             var kind = AutomationResultConverter.SnapshotKindOf(plan.Path, AddressTellerSettings.GetSnapshotFolderAbsolutePath());
             var message = $"Delete the snapshot '{item.FileName}'?\n\nThe file is deleted for good. This cannot be undone.";
             if (kind == AutomationResultConverter.SnapshotKindAuto)
-                message += "\n\nThis is an automatic snapshot. Undo Last Apply restores the latest one.";
+                message += "\n\nThis is an automatic snapshot. Undo Last Apply restores the latest one, so deleting the latest automatic snapshot makes Undo Last Apply go back to an older snapshot.";
             else if (kind == AutomationResultConverter.SnapshotKindClear)
                 message += "\n\nThis is a Clear snapshot: it is the way back from a Clear or a Missing repair (Restore). Deleting it removes that way back.";
             if (plan.InsideAssets)
@@ -507,6 +507,8 @@ namespace AddressTeller.Editor
 
                 case SnapshotDeleteOutcome.WriteFailed:
                     AddressTellerDialogs.s_notify(title, $"Failed to delete the snapshot.\n\n{result.Error}");
+                    // 本体は消えたが .meta の削除で失敗した場合も、本体を消したことは残す。
+                    if (result.FileDeleted) Debug.LogWarning(EntryRemovalLog.SnapshotDeleted(plan.Path, kind));
                     Debug.LogError($"[AddressTeller] Delete Snapshot: Failed to delete the snapshot: {result.Exception}");
                     // 失敗の途中でファイルだけ消えていることもあるので、一覧は作り直す。
                     return true;

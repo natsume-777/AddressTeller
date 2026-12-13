@@ -52,6 +52,11 @@ namespace AddressTeller.Editor
         /// 実行の後に、作り直した Plan と実測の差分を受けて、消したもの 1 件ずつの Warning を出す（任意）。
         /// 書き込み本体が例外で終わった場合も呼ぶ（実測の差分は、そこまでに実際に変わったものだけ）。
         /// </param>
+        /// <param name="touchesAddressables">
+        /// false なら Addressables を触らない操作（スナップショットファイルの削除など）として実行する: 実行の前後の Capture と実測の差分を取らず
+        /// （<c>AppliedChanges</c> は空）、Addressables のアセットも保存しない（利用者の未保存の設定を、この操作が書き出さないため）。
+        /// このとき <c>ctx.Settings</c> は null でもよい。
+        /// </param>
         internal static AddressTellerOperationResult Run<TPlan>(
             AutomationContext ctx,
             int detailLimit,
@@ -59,7 +64,8 @@ namespace AddressTeller.Editor
             Func<TPlan, int, AddressTellerOperationResult> toPreview,
             Func<AddressTellerOperationResult, bool> hasNothingToExecute,
             Func<TPlan, Action<string>, AppliedResultBuilder> execute,
-            Action<TPlan, SnapshotDiff> logApplied = null)
+            Action<TPlan, SnapshotDiff> logApplied = null,
+            bool touchesAddressables = true)
         {
             var operation = ctx.Operation;
 
@@ -109,7 +115,7 @@ namespace AddressTeller.Editor
                 return AutomationResultConverter.Finish(shown);
             }
 
-            return ExecutePlan(ctx, plan, planId, detailLimit, execute, logApplied);
+            return ExecutePlan(ctx, plan, planId, detailLimit, execute, logApplied, touchesAddressables);
         }
 
         private static AddressTellerOperationResult ExecutePlan<TPlan>(
@@ -118,16 +124,18 @@ namespace AddressTeller.Editor
             string planId,
             int detailLimit,
             Func<TPlan, Action<string>, AppliedResultBuilder> execute,
-            Action<TPlan, SnapshotDiff> logApplied)
+            Action<TPlan, SnapshotDiff> logApplied,
+            bool touchesAddressables)
         {
             var operation = ctx.Operation;
             var settings = ctx.Settings;
 
-            // 実行の前後のスナップショットの差が、実際に反映した変更（AppliedChanges）。
-            var before = AddressTellerSnapshotService.Capture(settings);
+            // 実行の前後のスナップショットの差が、実際に反映した変更（AppliedChanges）。Addressables を触らない操作は取らない。
+            var before = touchesAddressables ? AddressTellerSnapshotService.Capture(settings) : null;
             // 実行で新しく作られたグループ（AutoCreateMissingGroups）を、保存の対象に含めるために実行前の名前を覚える。
-            var groupNamesBefore = new System.Collections.Generic.HashSet<string>(
-                settings.groups.Where(g => g != null).Select(g => g.Name), StringComparer.Ordinal);
+            var groupNamesBefore = touchesAddressables
+                ? new System.Collections.Generic.HashSet<string>(settings.groups.Where(g => g != null).Select(g => g.Name), StringComparer.Ordinal)
+                : null;
 
             AppliedResultBuilder buildResult = null;
             Exception failure = null;
@@ -146,7 +154,7 @@ namespace AddressTeller.Editor
             string measureError = null;
             try
             {
-                applied = AddressTellerSnapshotService.Diff(before, AddressTellerSnapshotService.Capture(settings));
+                if (touchesAddressables) applied = AddressTellerSnapshotService.Diff(before, AddressTellerSnapshotService.Capture(settings));
                 ctx.RecordMeasuredChanges(applied);
             }
             catch (Exception e)
@@ -194,7 +202,8 @@ namespace AddressTeller.Editor
                 result.Cautions.Add($"The changes made could not be measured after the operation ({measureError}), so AppliedChanges may be incomplete. Check the state with Validate.");
 
             // 書き込みに着手していれば（失敗・途中終了でも）、変えた Addressables のアセットだけを保存する。
-            if (ctx.WriteStarted || result.WriteStarted)
+            // Addressables を触らない操作は保存しない（未保存の設定を、無関係な操作がディスクへ書き出さない）。
+            if (touchesAddressables && (ctx.WriteStarted || result.WriteStarted))
             {
                 var createdGroups = settings.groups.Where(g => g != null && !groupNamesBefore.Contains(g.Name)).Select(g => g.Name).ToList();
                 var saveError = AutomationAssetSaver.SaveIfDirty(settings, applied, createdGroups);
