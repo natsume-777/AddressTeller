@@ -435,7 +435,7 @@ namespace AddressTeller.Editor
 
             var issues = result.Issues;
             foreach (var issue in issues)
-                Debug.LogWarning($"[AddressTeller] {issue}");
+                Debug.LogWarning(EntryRemovalLog.RestoreIssue(issue));
 
             Debug.Log($"[AddressTeller] Snapshot restored ({mode}): {item.FileName} ({result.RestoredCount} of {result.EntryCount} entries, {issues.Count} issue(s))");
 

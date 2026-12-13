@@ -136,6 +136,9 @@ namespace AddressTeller.Editor
         /// <summary>無効なものも含めた全ルール。</summary>
         internal static Func<IReadOnlyList<AddressRuleBase>> s_collectAllRules = RuleCollector.CollectRules;
 
+        /// <summary>manifest に書かれているのに解決されていないパッケージの照合（RemoveEntriesForMissingAssets の Plan が使う）。</summary>
+        internal static Func<UnresolvedPackageCheck> s_findUnresolvedPackages = UnresolvedPackageChecker.Find;
+
         // ファサードの操作の再入を止める。操作本体の中（ルールの Configure や Where など利用者のコード）から
         // 別の操作が呼ばれても、評価を入れ子で走らせない。Postprocessor と ApplyAll のガードとは別で、
         // ここはファサードの入口だけを守る。

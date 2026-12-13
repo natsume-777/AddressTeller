@@ -61,6 +61,8 @@ namespace AddressTeller.Editor.Tests
             if (type == typeof(string)) return "string";
             if (type == typeof(IReadOnlyList<string>)) return "IReadOnlyList<string>";
             if (type == typeof(AddressTellerOperationResult)) return "AddressTellerOperationResult";
+            if (type == typeof(ClearScope)) return "ClearScope";
+            if (type == typeof(SnapshotRestoreMode)) return "SnapshotRestoreMode";
             Assert.Fail($"Describe の型表記を決めていない型: {type}。表記を足し、AutomationOperationCatalog と合わせること。");
             return null;
         }
@@ -71,6 +73,7 @@ namespace AddressTeller.Editor.Tests
             var value = parameter.DefaultValue;
             if (value == null || value is DBNull) return "null";
             if (value is bool flag) return flag ? "true" : "false";
+            if (value is Enum) return value.ToString();
             return Convert.ToString(value, CultureInfo.InvariantCulture);
         }
 

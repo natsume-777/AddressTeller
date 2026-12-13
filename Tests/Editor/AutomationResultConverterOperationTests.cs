@@ -228,15 +228,73 @@ namespace AddressTeller.Editor.Tests
         {
             AddEntry(GuidOf(CreatePrefab("One.prefab")), StubGroup, "One");
             var plan = ClearAllOperation.Plan(Settings, ClearScope.Managed, Rules());
+            var before = Capture();
             var executed = ClearAllOperation.Execute(Settings, plan);
+            var applied = AddressTellerSnapshotService.Diff(before, Capture());
 
-            var result = AutomationResultConverter.FromClearResult(plan, executed, Limit, plan.Fingerprint);
+            var result = AutomationResultConverter.FromClearResult(plan, executed, applied, Limit, plan.Fingerprint);
 
             Assert.AreEqual(AddressTellerOutcomes.Executed, result.Outcome);
             Assert.IsTrue(result.WriteStarted);
             Assert.AreEqual(executed.SnapshotPath, result.PreExecutionSnapshotPath);
             Assert.IsNotEmpty(result.PreExecutionSnapshotPath);
             Assert.AreEqual(1, result.AppliedChanges.RemovedCount);
+        }
+
+        [Test]
+        public void Clear_Executed_AppliedChangesAreTheMeasuredDiff_NotWhatTheOperationReported()
+        {
+            AddEntry(GuidOf(CreatePrefab("One.prefab")), StubGroup, "One");
+            AddEntry(GuidOf(CreatePrefab("Two.prefab")), StubGroup, "Two");
+            var plan = ClearAllOperation.Plan(Settings, ClearScope.Managed, Rules());
+            var before = Capture();
+            var executed = ClearAllOperation.Execute(Settings, plan);
+            // 実測では 1 件しか消えていなかったことにする（操作層は 2 件消したと申告している）。
+            var measured = new SnapshotDiff();
+            measured.AddRemoved(before.Entries[0]);
+
+            var result = AutomationResultConverter.FromClearResult(plan, executed, measured, Limit, plan.Fingerprint);
+
+            Assert.AreEqual(2, executed.Cleared.Count, "前提: 操作層は 2 件と申告する。");
+            Assert.AreEqual(1, result.AppliedChanges.RemovedCount);
+            Assert.IsFalse(result.PlannedMatchesActual);
+            StringAssert.Contains("1 entry removed", result.Summary.Text);
+        }
+
+        [Test]
+        public void Restore_Executed_WithAnEmptyMeasuredDiff_IsNoChanges_WithWriteStarted()
+        {
+            var kept = GuidOf(CreatePrefab("Kept.prefab"));
+            AddEntry(kept, StubGroup, "KeptOld");
+            var snapshot = new AddressTellerSnapshot();
+            snapshot.Entries.Add(SnapEntry(kept, "Kept", StubGroupName));
+            var file = WriteSnapshotFile(snapshot, "NothingChanged.json");
+            var plan = SnapshotRestoreOperation.Plan(Settings, file.Path, SnapshotRestoreMode.Additive);
+            var executed = SnapshotRestoreOperation.Execute(Settings, plan);
+
+            var result = AutomationResultConverter.FromRestoreResult(plan, executed, new SnapshotDiff(), Limit, plan.Fingerprint);
+
+            Assert.AreEqual(AddressTellerOutcomes.NoChanges, result.Outcome, "実測で何も変わっていなければ Executed と言わない。");
+            Assert.IsTrue(result.WriteStarted, "書き込みには着手している。");
+            Assert.AreEqual(0, result.AppliedChanges.ChangedCount);
+        }
+
+        [TestCase(SnapshotRestoreMode.Additive, false)]
+        [TestCase(SnapshotRestoreMode.Exact, true)]
+        public void Restore_Preview_CautionsInBothModes_AndOnlyExactMentionsLabels(SnapshotRestoreMode mode, bool mentionsLabels)
+        {
+            var kept = GuidOf(CreatePrefab("Kept.prefab"));
+            AddEntry(kept, StubGroup, "KeptOld");
+            var snapshot = new AddressTellerSnapshot();
+            snapshot.Entries.Add(SnapEntry(kept, "Kept", StubGroupName));
+            var file = WriteSnapshotFile(snapshot, "Cautions.json");
+
+            var result = AutomationResultConverter.FromRestorePlan(SnapshotRestoreOperation.Plan(Settings, file.Path, mode), Limit);
+
+            var caution = result.Cautions.Single(c => c.Contains("cannot be undone"));
+            StringAssert.Contains("Call SaveSnapshot first", caution);
+            StringAssert.Contains("Confirm with a human before executing", caution);
+            Assert.AreEqual(mentionsLabels, caution.Contains("removes the labels"));
         }
 
         // --- Remove Unused Managed Labels ---

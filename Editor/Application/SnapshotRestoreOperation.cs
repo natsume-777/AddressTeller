@@ -104,7 +104,11 @@ namespace AddressTeller.Editor
         /// Execute は Plan を再計算しない（再検査するのは設定ゲートと重複 GUID だけ）。
         /// 前の呼び出しで得た Plan を実行するときは、呼び出し側が Plan を作り直して Fingerprint を照合し、作り直した Plan を渡す。
         /// </summary>
-        public static SnapshotRestoreResult Execute(AddressableAssetSettings settings, SnapshotRestorePlan plan)
+        /// <param name="beforeWrite">
+        /// 設定ゲート・Plan の状態・重複 GUID の再検査を通り、最初の Addressables への書き込みに進む直前に 1 回呼ぶ。途中で止めた場合は呼ばない。
+        /// ファサードが、書き込みに着手したことを結果ファイルへ残すために使う。管理ウィンドウは渡さない。
+        /// </param>
+        public static SnapshotRestoreResult Execute(AddressableAssetSettings settings, SnapshotRestorePlan plan, Action beforeWrite = null)
         {
             if (settings == null) throw new ArgumentNullException(nameof(settings));
             if (plan == null) throw new ArgumentNullException(nameof(plan));
@@ -128,6 +132,8 @@ namespace AddressTeller.Editor
             // スキップされたエントリを「復元した」件数に数えない（Restore 後は状態が変わるため事前に数える）。
             var entryCount = plan.Snapshot.Entries.Count;
             var restoredCount = entryCount - AddressTellerSnapshotService.CountSkippedOnRestore(plan.Snapshot.Entries, settings);
+
+            beforeWrite?.Invoke();
 
             var issues = AddressTellerSnapshotService.Restore(plan.Snapshot, settings, plan.Mode);
             return new SnapshotRestoreResult(SnapshotRestoreOutcome.Restored, restoredCount, entryCount, issues, null, null);

@@ -280,7 +280,8 @@ namespace AddressTeller.Editor.Tests
             return guid;
         }
 
-        private void WriteToDisk(string path, string guid)
+        /// <summary>ファイルと、指定の GUID の .meta をディスクへ書く（取り込まない）。TearDown が後片付けする。</summary>
+        protected void WriteToDisk(string path, string guid)
         {
             var full = Path.GetFullPath(path);
             File.WriteAllText(full + ".meta", $"fileFormatVersion: 2\nguid: {guid}\n{TextImporterBlock}");

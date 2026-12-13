@@ -15,7 +15,9 @@ namespace AddressTeller.Editor
     /// 実行後は、実測の差分（実行の前後に取ったスナップショットの差）を結果に載せ、変えた Addressables のアセットを
     /// <see cref="AutomationAssetSaver"/> で保存し、1 行の要約を Log に出し、
     /// スナップショットを保存していれば管理ウィンドウへ知らせる。
-    /// 削除したエントリの 1 件ずつの Warning は、書き込みを行う既存の層（stale 削除・ラベル除去・復元）が出すので、ここでは出さない（二重にしない）。
+    /// 削除したものの 1 件ずつの Warning は、出す層が操作で分かれる。stale 削除とラベル定義の除去は書き込みを行う既存の層が出すので、ここでは出さない
+    /// （二重にしない）。Clear・Missing 修復・復元の層は出さないので、呼び出し側が渡す <c>logApplied</c> を、実測の差分から（例外で途中終了した
+    /// ときも含めて）1 回呼ぶ。実際に消えたものだけが記録に残り、消えていないものは出ない。
     /// </summary>
     internal static class AutomationTwoStep
     {
@@ -46,13 +48,18 @@ namespace AddressTeller.Editor
         /// <c>markWriteStarted</c> を 1 回呼ぶ（引数は実行前スナップショットのパス。無ければ null）。戻り値は、実測の差分を受けて結果を
         /// 組み立てる関数。
         /// </param>
+        /// <param name="logApplied">
+        /// 実行の後に、作り直した Plan と実測の差分を受けて、消したもの 1 件ずつの Warning を出す（任意）。
+        /// 書き込み本体が例外で終わった場合も呼ぶ（実測の差分は、そこまでに実際に変わったものだけ）。
+        /// </param>
         internal static AddressTellerOperationResult Run<TPlan>(
             AutomationContext ctx,
             int detailLimit,
             Func<TPlan> buildPlan,
             Func<TPlan, int, AddressTellerOperationResult> toPreview,
             Func<AddressTellerOperationResult, bool> hasNothingToExecute,
-            Func<TPlan, Action<string>, AppliedResultBuilder> execute)
+            Func<TPlan, Action<string>, AppliedResultBuilder> execute,
+            Action<TPlan, SnapshotDiff> logApplied = null)
         {
             var operation = ctx.Operation;
 
@@ -97,10 +104,12 @@ namespace AddressTeller.Editor
             {
                 shown.Outcome = AddressTellerOutcomes.NoChanges;
                 shown.Summary.Text = $"{operation}: nothing to change.";
+                // プレビューの Details は「実行したらどうなるか」の値。実行していないので、戻せる状態が残ったように読めないよう外す。
+                shown.Details.UndoAvailable = false;
                 return AutomationResultConverter.Finish(shown);
             }
 
-            return ExecutePlan(ctx, plan, planId, detailLimit, execute);
+            return ExecutePlan(ctx, plan, planId, detailLimit, execute, logApplied);
         }
 
         private static AddressTellerOperationResult ExecutePlan<TPlan>(
@@ -108,7 +117,8 @@ namespace AddressTeller.Editor
             TPlan plan,
             string planId,
             int detailLimit,
-            Func<TPlan, Action<string>, AppliedResultBuilder> execute)
+            Func<TPlan, Action<string>, AppliedResultBuilder> execute,
+            Action<TPlan, SnapshotDiff> logApplied)
         {
             var operation = ctx.Operation;
             var settings = ctx.Settings;
@@ -145,6 +155,19 @@ namespace AddressTeller.Editor
                 measureError = e.Message;
             }
 
+            // 実測の差分から、消したもの 1 件ずつを記録する。例外で途中終了していても、実際に消えた分は残す。
+            if (logApplied != null)
+            {
+                try
+                {
+                    logApplied(plan, applied);
+                }
+                catch (Exception e)
+                {
+                    Debug.LogException(e);
+                }
+            }
+
             AddressTellerOperationResult result = null;
             if (failure == null)
             {
@@ -162,6 +185,10 @@ namespace AddressTeller.Editor
             if (failure != null)
                 result = AutomationResultConverter.FromExecutionException(
                     operation, planId, ctx.WriteStarted, ctx.PreExecutionSnapshotPath, applied, failure, detailLimit);
+
+            // 「書き込みに着手した」は、Running を書いた時点で true（結果が NoChanges でも、全件が削除の直前に残された場合でも）。
+            // 変換は操作層の結果しか知らないので、ここでそろえる。
+            if (ctx.WriteStarted) result.WriteStarted = true;
 
             if (measureError != null)
                 result.Cautions.Add($"The changes made could not be measured after the operation ({measureError}), so AppliedChanges may be incomplete. Check the state with Validate.");
@@ -197,6 +224,10 @@ namespace AddressTeller.Editor
             var line = $"[AddressTeller] {operation} {result.Outcome} (operation {operationId}, plan {planId}): "
                 + $"{applied.AddedCount} added, {applied.RemovedCount} removed, {applied.ChangedCount} changed; "
                 + $"snapshot before: {(string.IsNullOrEmpty(result.PreExecutionSnapshotPath) ? "none" : result.PreExecutionSnapshotPath)}.";
+
+            // ラベル定義の削除はエントリを変えないので、上の件数は 0 のまま。消した定義の数を足して、行だけで規模が分かるようにする。
+            var removedLabels = result.Summary.ItemCounts.FirstOrDefault(c => c.Name == "RemovedLabel");
+            if (removedLabels != null) line += $" {removedLabels.Count} label {(removedLabels.Count == 1 ? "definition" : "definitions")} removed.";
 
             if (result.Outcome == AddressTellerOutcomes.Executed) Debug.Log(line);
             else if (result.Outcome == AddressTellerOutcomes.Failed) Debug.LogError($"{line} {result.Message}");

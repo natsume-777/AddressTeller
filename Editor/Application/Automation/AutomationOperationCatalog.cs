@@ -132,6 +132,43 @@ namespace AddressTeller.Editor
                 Param("planId", "string", "null", "The PlanId of a preview of this operation. null or empty previews."),
                 DetailLimitParam()),
 
+            Op("ClearAll", CategoryTwoStep, ReturnsResult,
+                "Removes Addressables entries, and with them their addresses and labels. Without planId it previews (the entries to remove are in PlannedChanges) and returns a PlanId; "
+                + "with that PlanId it computes the plan again and applies it only if it is the same. Before removing it saves a snapshot under SnapshotFolder/Clear "
+                + "(returned as PreExecutionSnapshotPath) that RestoreSnapshot can return to; if that fails nothing is removed. "
+                + "Scope Managed removes only entries in groups AddressTeller owns (Refused with OwnershipUnknown when a rule failed to configure); scope All removes every entry. Always confirm with a human first.",
+                Param("planId", "string", "null", "The PlanId of a preview of this operation with the same scope. null or empty previews."),
+                Param("scope", "ClearScope", "Managed",
+                    "Managed: only entries in groups AddressTeller owns. All: every Addressables entry, including those AddressTeller does not own. It is part of the plan: a PlanId from a preview with another scope is a PlanMismatch."),
+                DetailLimitParam()),
+
+            Op("RestoreSnapshot", CategoryTwoStep, ReturnsResult,
+                "Restores a snapshot file into the current Addressables state. Without planId it previews (what would be added or changed is in PlannedChanges, the snapshot entries it would skip are in Items with the reason) "
+                + "and returns a PlanId; with that PlanId it computes the plan again and applies it only if it is the same. It never removes entries. "
+                + "Both modes overwrite the address and group of the entries they restore. No snapshot is taken before it (PreExecutionSnapshotPath stays empty), so it cannot be undone through AddressTeller: call SaveSnapshot first. "
+                + "Exact mode also removes labels that are not in the snapshot. Confirm with a human before executing, in either mode.",
+                Param("path", "string", "", "Absolute path of the snapshot, as returned by ListSnapshots. It must be inside the snapshot folder and follow the snapshot file naming rule (otherwise PathOutOfScope)."),
+                Param("mode", "SnapshotRestoreMode", "",
+                    "Additive: add the snapshot's labels to the current ones. Exact: make the labels equal to the snapshot's. There is no default."),
+                Param("planId", "string", "null", "The PlanId of a preview of this operation with the same path and mode. null or empty previews."),
+                DetailLimitParam()),
+
+            Op("RemoveUnusedManagedLabels", CategoryTwoStep, ReturnsResult,
+                "Removes the definitions of labels AddressTeller wrote earlier that no entry uses now. Without planId it previews (the label definitions are in Items, kind UnusedLabel) and returns a PlanId; "
+                + "with that PlanId it computes the plan again and applies it only if it is the same (the removed ones are in Items, kind RemovedLabel). "
+                + "No entry changes, so PlannedChanges and AppliedChanges stay empty. No snapshot is taken before it, so it cannot be undone through AddressTeller. Label definitions AddressTeller did not write are never touched.",
+                Param("planId", "string", "null", "The PlanId of a preview of this operation. null or empty previews."),
+                DetailLimitParam()),
+
+            Op("RemoveEntriesForMissingAssets", CategoryTwoStep, ReturnsResult,
+                "Removes the entries whose asset no longer exists. Without planId it previews (the entries are in PlannedChanges, each with its cached Path, which may be empty, and a Note: UnderAssets, UnderPackages or NoCachedPath; "
+                + "Details has PendingImportCount and PackageCheck) and returns a PlanId; with that PlanId it computes the plan again and applies it only if it is the same. "
+                + "Refused with UnresolvedPackages when a package in the manifest is not resolved, because assets inside it look missing. "
+                + "Before removing it saves a snapshot under SnapshotFolder/Clear (returned as PreExecutionSnapshotPath) that RestoreSnapshot can return to; an entry whose asset came back or is waiting to be imported is kept (Items KeptBecauseExists, KeptBecausePendingImport). "
+                + "An asset may only be temporarily unavailable: always confirm with a human first.",
+                Param("planId", "string", "null", "The PlanId of a preview of this operation. null or empty previews."),
+                DetailLimitParam()),
+
             Op("GetLastResultJson", CategoryRead, ReturnsString,
                 "Returns the contents of the last-result file as is, so a result whose return value was lost can be recovered. "
                 + "An empty string means no result has been recorded. A file that cannot be read is reported as a Failed result in the text. "

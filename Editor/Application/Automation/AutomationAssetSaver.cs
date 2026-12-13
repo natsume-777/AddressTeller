@@ -10,8 +10,8 @@ namespace AddressTeller.Editor
     /// <summary>
     /// ファサードの書き込み操作が変えた Addressables のアセットだけをディスクへ保存する。
     /// <c>AssetDatabase.SaveAssets()</c> は呼ばない（無関係な未保存のアセットまで保存してしまうため）。
-    /// 保存するのは、Addressables の設定と、実測の差分に現れたグループのうち、いずれも <c>AssetDatabase.SaveAssetIfDirty</c> で
-    /// ダーティなものだけ。ラベル台帳はアセットではなく通常のファイルで、ラン末尾に自分で書き込む（保存済み）ので、ここでは扱わない。
+    /// 保存するのは、Addressables の設定と、実測の差分に現れたグループ、実行で作ったグループとそのスキーマのうち、
+    /// いずれも <c>AssetDatabase.SaveAssetIfDirty</c> でダーティなものだけ。ラベル台帳はアセットではなく通常のファイルで、ラン末尾に自分で書き込む（保存済み）ので、ここでは扱わない。
     /// メニュー経路は保存しない（既存の挙動を変えない）。
     /// </summary>
     internal static class AutomationAssetSaver

@@ -79,10 +79,15 @@ namespace AddressTeller.Editor
         /// <remarks>
         /// 前の呼び出しで得た Plan を実行するときは、呼び出し側が Plan を作り直して Fingerprint を照合し、作り直した Plan を渡す。
         /// 事前の <c>AssetDatabase.Refresh()</c> はしない（<see cref="Plan"/> の remarks を参照）。ただし削除前のスナップショット保存で、
-        /// SnapshotFolder が Assets 配下なら <see cref="SnapshotFileHelper.RefreshIfInsideAssets"/> が Refresh を呼ぶ。
+        /// SnapshotFolder が Assets 配下で、<c>refreshAssetDatabase</c> が true（既定）なら <see cref="SnapshotFileHelper.RefreshIfInsideAssets"/> が Refresh を呼ぶ。
         /// Plan の作成後に対象のアセットが戻っていても、削除の直前に Remover が 1 件ずつ再判定して残す。
         /// </remarks>
-        public static MissingAssetRepairResult Execute(AddressableAssetSettings settings, MissingAssetRepairPlan plan)
+        /// <param name="beforeWrite">
+        /// 削除前スナップショットの保存後、最初の Addressables への書き込み（エントリの削除）に進む直前に 1 回呼ぶ（引数は保存したスナップショットのパス）。
+        /// 途中で止めた場合・削除対象が無い場合は呼ばない。ファサードが、書き込みに着手したことを結果ファイルへ残すために使う。メニューは渡さない。
+        /// </param>
+        /// <param name="refreshAssetDatabase">false なら、削除前スナップショットの保存先が Assets 配下でも AssetDatabase.Refresh を呼ばない。メニューは既定の true。</param>
+        public static MissingAssetRepairResult Execute(AddressableAssetSettings settings, MissingAssetRepairPlan plan, Action<string> beforeWrite = null, bool refreshAssetDatabase = true)
         {
             if (settings == null) throw new ArgumentNullException(nameof(settings));
             if (plan == null) throw new ArgumentNullException(nameof(plan));
@@ -134,7 +139,7 @@ namespace AddressTeller.Editor
 
             // Clear と同じく、削除前の状態を全件保持の Clear フォルダへ保存する（Snapshot Manager から Restore できる）。
             // 取得に失敗したら、戻せない削除をしないよう中止する。
-            var snapshotPath = AddressTellerClearSnapshotService.CaptureAndSave(settings, SnapshotDescription, out var snapshotError);
+            var snapshotPath = AddressTellerClearSnapshotService.CaptureAndSave(settings, SnapshotDescription, out var snapshotError, refreshAssetDatabase);
             if (snapshotPath == null)
             {
                 return new MissingAssetRepairResult(
@@ -143,6 +148,8 @@ namespace AddressTeller.Editor
                     pendingImportCount: plan.PendingImportCount,
                     packageCheck: plan.PackageCheck);
             }
+
+            beforeWrite?.Invoke(snapshotPath);
 
             var (removed, skippedRestored, skippedPendingImport) = MissingAssetEntryRemover.Remove(targets);
             // Remover は既にグループから外れていた要素を、Removed / SkippedRestored / SkippedPendingImport の

@@ -8,7 +8,8 @@ namespace AddressTeller.Editor
     /// <summary>
     /// Clear All Addresses &amp; Labels の操作層。<see cref="Plan"/> は何も書かずに消す対象を数え上げ、<see cref="Execute"/> は
     /// Clear スナップショットを保存してから消す。どちらも <c>EditorUtility.Display*</c>・ウィンドウ・進捗バーを呼ばず、
-    /// 事前の Refresh はしない（Execute の Clear スナップショット保存だけ、SnapshotFolder が Assets 配下なら Refresh が走る）。
+    /// 事前の Refresh はしない（Execute の Clear スナップショット保存だけ、SnapshotFolder が Assets 配下なら、
+    /// <c>refreshAssetDatabase</c> が true（既定）のとき Refresh が走る）。
     /// ログと通知は呼び出し側の責務（ただし所有権判定のルール構成エラーは、
     /// ルール評価基盤が Error をログする）。CLI（ClearCLI）はこの層に載せ替えていない。
     /// </summary>
@@ -90,11 +91,16 @@ namespace AddressTeller.Editor
         /// 途中で止めた場合は書き込まずに理由を結果で返す。確認ダイアログは呼び出し側の責務。
         /// スナップショットを保存できなければ、戻せない削除をしないよう中止する。
         /// Plan をそのまま書く。指紋の照合は呼び出し側の責務で、Execute は Plan を再計算しない
-        /// （再検査するのは設定ゲートと重複 GUID だけ）。Clear スナップショットの保存で、SnapshotFolder が Assets 配下なら
-        /// <see cref="SnapshotFileHelper.RefreshIfInsideAssets"/> が AssetDatabase.Refresh を呼ぶ。
+        /// （再検査するのは設定ゲートと重複 GUID だけ）。Clear スナップショットの保存で、SnapshotFolder が Assets 配下で、
+        /// <c>refreshAssetDatabase</c> が true（既定）なら <see cref="SnapshotFileHelper.RefreshIfInsideAssets"/> が AssetDatabase.Refresh を呼ぶ。
         /// 前の呼び出しで得た Plan を実行するときは、呼び出し側が Plan を作り直して Fingerprint を照合し、作り直した Plan を渡す。
         /// </summary>
-        public static ClearAllResult Execute(AddressableAssetSettings settings, ClearAllPlan plan)
+        /// <param name="beforeWrite">
+        /// Clear スナップショットの保存後、最初の Addressables への書き込み（エントリの削除）に進む直前に 1 回呼ぶ（引数は保存したスナップショットのパス）。
+        /// 途中で止めた場合は呼ばない。ファサードが、書き込みに着手したことを結果ファイルへ残すために使う。メニューは渡さない。
+        /// </param>
+        /// <param name="refreshAssetDatabase">false なら、Clear スナップショットの保存先が Assets 配下でも AssetDatabase.Refresh を呼ばない。メニューは既定の true。</param>
+        public static ClearAllResult Execute(AddressableAssetSettings settings, ClearAllPlan plan, Action<string> beforeWrite = null, bool refreshAssetDatabase = true)
         {
             if (settings == null) throw new ArgumentNullException(nameof(settings));
             if (plan == null) throw new ArgumentNullException(nameof(plan));
@@ -110,9 +116,11 @@ namespace AddressTeller.Editor
             if (duplicates.Count > 0)
                 return ClearAllResult.Stopped(ClearAllOutcome.DuplicateAssetEntry, duplicates: duplicates);
 
-            var snapshotPath = AddressTellerClearSnapshotService.CaptureAndSave(settings, out var snapshotError);
+            var snapshotPath = AddressTellerClearSnapshotService.CaptureAndSave(settings, out var snapshotError, refreshAssetDatabase);
             if (snapshotPath == null)
                 return ClearAllResult.Stopped(ClearAllOutcome.SnapshotFailed, snapshotError: snapshotError);
+
+            beforeWrite?.Invoke(snapshotPath);
 
             var cleared = AddressTellerClearService.Clear(settings, plan.Scope, plan.OwnedGroups);
             return new ClearAllResult(ClearAllOutcome.Cleared, cleared, snapshotPath, null, null);

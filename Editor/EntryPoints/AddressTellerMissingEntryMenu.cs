@@ -128,11 +128,11 @@ namespace AddressTeller.Editor
                 case MissingAssetRepairOutcome.Removed:
                 case MissingAssetRepairOutcome.AllKeptBeforeRemoval:
                     foreach (var entry in result.Removed)
-                        Debug.LogWarning($"[AddressTeller] Removed entry for missing asset: guid={entry.Guid}, group='{entry.GroupName}', address='{entry.Address}', labels=[{string.Join(", ", entry.Labels)}], cachedPath='{entry.CachedPath}'");
+                        Debug.LogWarning(EntryRemovalLog.RemovedForMissingAsset(entry.Guid, entry.GroupName, entry.Address, entry.Labels, entry.CachedPath));
                     foreach (var entry in result.SkippedRestored)
-                        Debug.LogWarning($"[AddressTeller] Kept entry because its asset exists again: guid={entry.Guid}, group='{entry.GroupName}', address='{entry.Address}'");
+                        Debug.LogWarning(EntryRemovalLog.KeptBecauseAssetExistsAgain(entry.Guid, entry.GroupName, entry.Address));
                     foreach (var entry in result.SkippedPendingImport)
-                        Debug.LogWarning($"[AddressTeller] Kept entry because its asset is on disk but not imported yet: guid={entry.Guid}, group='{entry.GroupName}', address='{entry.Address}' (or its .meta could not be read)");
+                        Debug.LogWarning(EntryRemovalLog.KeptBecauseAssetNotImportedYet(entry.Guid, entry.GroupName, entry.Address));
 
                     Debug.Log($"[AddressTeller] Removed {result.Removed.Count} entry/entries for missing assets ({result.SkippedRestored.Count} kept because the asset exists again, {result.SkippedPendingImport.Count} kept because the asset is not imported yet){(result.PendingImportCount > 0 ? $" ({result.PendingImportCount} more skipped before confirmation because the asset is not imported yet)" : "")}. Snapshot: {result.SnapshotPath}");
                     break;

@@ -434,7 +434,7 @@ namespace AddressTeller.Editor.Tests
                     skippedPendingImport: new[] { pending },
                     packageCheck: UnresolvedPackageCheck.Succeeded(new string[0]));
 
-                var result = AutomationResultConverter.FromMissingRepairResult(plan, executed, 10, "fp");
+                var result = AutomationResultConverter.FromMissingRepairResult(plan, executed, new SnapshotDiff(), 10, "fp");
 
                 Assert.AreEqual(AddressTellerOutcomes.NoChanges, result.Outcome);
                 Assert.IsFalse(result.WriteStarted);
@@ -461,11 +461,15 @@ namespace AddressTeller.Editor.Tests
                     snapshotPath: "clear.json",
                     packageCheck: UnresolvedPackageCheck.Succeeded(new string[0]));
 
-                var result = AutomationResultConverter.FromMissingRepairResult(plan, executed, 10, "requested");
+                var applied = new SnapshotDiff();
+                applied.AddRemoved(new SnapshotEntry { Guid = gone.Guid, Address = gone.Address, GroupName = gone.GroupName, Labels = gone.Labels.ToList() });
+
+                var result = AutomationResultConverter.FromMissingRepairResult(plan, executed, applied, 10, "requested");
 
                 Assert.AreEqual(AddressTellerOutcomes.Executed, result.Outcome);
                 Assert.IsTrue(result.WriteStarted);
                 Assert.IsTrue(result.PlannedMatchesActual);
+                Assert.AreEqual(1, result.AppliedChanges.RemovedCount, "件数は実測の差分から数える。");
                 Assert.AreEqual("clear.json", result.PreExecutionSnapshotPath);
                 Assert.AreEqual("requested", result.RequestedPlanId);
             }

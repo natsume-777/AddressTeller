@@ -27,15 +27,16 @@ namespace AddressTeller.Editor
         /// 現在の Addressables の状態をキャプチャし、SnapshotFolder/Clear 以下に保存する。
         /// ローテーションは行わない（全件保持）。
         /// </summary>
+        /// <param name="refreshAssetDatabase">false なら、保存先が Assets 配下でも AssetDatabase.Refresh を呼ばない。メニュー経路は既定の true。</param>
         /// <returns>保存先の絶対パス。失敗時は null（<paramref name="error"/> にメッセージを設定する）。</returns>
-        public static string CaptureAndSave(AddressableAssetSettings settings, out string error)
-            => CaptureAndSave(settings, "Before Clear All Addresses & Labels", out error);
+        public static string CaptureAndSave(AddressableAssetSettings settings, out string error, bool refreshAssetDatabase = true)
+            => CaptureAndSave(settings, "Before Clear All Addresses & Labels", out error, refreshAssetDatabase);
 
         /// <summary>
-        /// <see cref="CaptureAndSave(AddressableAssetSettings, out string)"/> の、スナップショットの説明文を指定できる版。
+        /// <see cref="CaptureAndSave(AddressableAssetSettings, out string, bool)"/> の、スナップショットの説明文を指定できる版。
         /// Clear 以外の「全件保持したい破壊的操作の直前スナップショット」（欠落アセットのエントリ削除など）が使う。
         /// </summary>
-        public static string CaptureAndSave(AddressableAssetSettings settings, string description, out string error)
+        public static string CaptureAndSave(AddressableAssetSettings settings, string description, out string error, bool refreshAssetDatabase = true)
         {
             if (settings == null)
             {
@@ -50,7 +51,7 @@ namespace AddressTeller.Editor
                 var path = SnapshotFileHelper.ResolveUniquePath(folder, DateTime.Now);
 
                 File.WriteAllText(path, snapshot.ToJson());
-                SnapshotFileHelper.RefreshIfInsideAssets(path);
+                if (refreshAssetDatabase) SnapshotFileHelper.RefreshIfInsideAssets(path);
 
                 error = null;
                 return path;

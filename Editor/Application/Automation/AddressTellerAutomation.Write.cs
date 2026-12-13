@@ -1,8 +1,12 @@
+using System;
+using System.Collections.Generic;
+using System.Linq;
 using UnityEngine;
 
 namespace AddressTeller.Editor
 {
-    // 書き込み系（SaveSnapshot と、planId によるプレビュー→実行の 2 段階操作 ApplyAll / UndoLastApply）。
+    // 書き込み系（SaveSnapshot と、planId によるプレビュー→実行の 2 段階操作 ApplyAll / UndoLastApply / ClearAll /
+    // RestoreSnapshot / RemoveUnusedManagedLabels / RemoveEntriesForMissingAssets）。
     public static partial class AddressTellerAutomation
     {
         /// <summary>自動スナップショットの Comment。人の Apply All と、API 経由の ApplyAll が残したものを見分けるため。</summary>
@@ -100,9 +104,7 @@ namespace AddressTeller.Editor
                     buildPlan: () => ApplyAllOperation.Plan(ctx.Settings, null, AutomationGuard.s_collectEnabledRules(), validateFirst),
                     toPreview: (plan, limit) => ApplyAllPreview(plan, limit, validateFirst),
                     // 差分 0 件で、止まらない種類の問題だけが残る Previewed を実行しても、書くものは無い。
-                    hasNothingToExecute: preview => preview.PlannedChanges.AddedCount == 0
-                        && preview.PlannedChanges.RemovedCount == 0
-                        && preview.PlannedChanges.ChangedCount == 0,
+                    hasNothingToExecute: AutomationResultConverter.HasNoPlannedChanges,
                     execute: (plan, markWriteStarted) =>
                     {
                         // 進捗は渡さない（キャンセル可能な進捗バーを開かない）。確認ダイアログも出さない。
@@ -155,9 +157,253 @@ namespace AddressTeller.Editor
                 requested);
         }
 
+        /// <summary>
+        /// Removes Addressables entries (and so their addresses and labels), in two steps: without <paramref name="planId"/> it is a preview
+        /// that writes nothing and lists the entries in <see cref="AddressTellerOperationResult.PlannedChanges"/>; with that <c>PlanId</c> the plan
+        /// is computed again and applied only if it is the same one. Always confirm the preview with a human before executing.
+        /// </summary>
+        /// <remarks>
+        /// <para>
+        /// Before it removes anything it saves a snapshot under <c>SnapshotFolder/Clear</c> and returns its path in
+        /// <see cref="AddressTellerOperationResult.PreExecutionSnapshotPath"/>; <see cref="RestoreSnapshot"/> can return to it (entries whose asset
+        /// no longer exists are skipped by a restore). If it cannot be saved, nothing is removed and the result is Refused with
+        /// <c>SnapshotSaveFailed</c>. Clear snapshots are never deleted automatically. Each removed entry is logged as a warning, and each run as one line.
+        /// </para>
+        /// <para>
+        /// With <see cref="ClearScope.Managed"/> only entries in groups AddressTeller owns (groups a rule declares) are removed; it is Refused with
+        /// <c>OwnershipUnknown</c> when a rule failed to configure, because ownership cannot be trusted then. <see cref="ClearScope.All"/> removes every entry,
+        /// including those AddressTeller does not own; the preview says so in <c>Cautions</c>. The scope is part of the plan: a <c>PlanId</c> from a
+        /// preview with another scope is a <c>PlanMismatch</c>. It is <c>NoChanges</c> when there is nothing to remove. The same <c>PlanId</c>, <c>PlanMismatch</c>,
+        /// saving and last-result file behavior as <see cref="ApplyAll"/> applies.
+        /// </para>
+        /// </remarks>
+        /// <param name="planId">The <c>PlanId</c> of a preview of this operation with the same <paramref name="scope"/>. <c>null</c> or empty previews.</param>
+        /// <param name="scope">Which entries to remove. The default is the safer <see cref="ClearScope.Managed"/>.</param>
+        /// <param name="detailLimit">Maximum number of elements per detail array. <c>null</c> uses <see cref="AddressTellerOperationResult.DefaultDetailLimit"/>.</param>
+        public static AddressTellerOperationResult ClearAll(string planId = null, ClearScope scope = ClearScope.Managed, int? detailLimit = null)
+        {
+            var requested = NormalizePlanId(planId);
+            // 所有権の判定にルールを使うのは Managed だけ。All はルールを評価しないので、古いルールの注意（EvaluatesRules）も付けない。
+            var requirements = scope == ClearScope.All ? AutomationRequirements.Addressables : AutomationRequirements.RuleEvaluation;
+            return AutomationGuard.Run(nameof(ClearAll), requirements, ctx =>
+            {
+                if (!Enum.IsDefined(typeof(ClearScope), scope))
+                    return AutomationResultConverter.Refused(nameof(ClearAll), AddressTellerRefusalReasons.InvalidArgument,
+                        $"The scope '{(int)scope}' is not a ClearScope. Use Managed or All.");
+
+                return AutomationTwoStep.Run(
+                    ctx,
+                    Limit(detailLimit),
+                    // 所有権の判定には、無効なものも含めた全ルールを使う（メニューの Clear All と同じ）。All は所有権を使わないので集めない。
+                    buildPlan: () => ClearAllOperation.Plan(ctx.Settings, scope, scope == ClearScope.Managed ? AutomationGuard.s_collectAllRules() : null),
+                    toPreview: AutomationResultConverter.FromClearPlan,
+                    hasNothingToExecute: AutomationResultConverter.HasNoPlannedChanges,
+                    execute: (plan, markWriteStarted) =>
+                    {
+                        // Clear スナップショットの保存後、削除の直前に Running を書く。保存先が Assets 配下でも Refresh は呼ばない。
+                        var executed = ClearAllOperation.Execute(ctx.Settings, plan, markWriteStarted, refreshAssetDatabase: false);
+                        return (applied, limit) => AutomationResultConverter.FromClearResult(plan, executed, applied, limit, requested);
+                    },
+                    // 消えたエントリの Warning は、実測の差分から 1 件ずつ（途中で例外が出ても、消えた分は残る）。
+                    logApplied: (_, applied) => LogRemovedEntries(applied, null));
+            }, requested);
+        }
+
+        /// <summary>
+        /// Restores a snapshot file into the current Addressables state, in two steps: without <paramref name="planId"/> it is a preview that writes
+        /// nothing (the entries it would add or change are in <see cref="AddressTellerOperationResult.PlannedChanges"/>, the snapshot entries it
+        /// would skip, with the reason, in <see cref="AddressTellerOperationResult.Items"/>); with that <c>PlanId</c> the plan is computed again and
+        /// applied only if it is the same one.
+        /// </summary>
+        /// <remarks>
+        /// <para>
+        /// Both modes overwrite the address and group of the entries they restore with the snapshot's.
+        /// <see cref="SnapshotRestoreMode.Additive"/> adds the snapshot's labels to the current ones; <see cref="SnapshotRestoreMode.Exact"/> makes
+        /// the labels equal to the snapshot's, so labels added since are removed (each removed label is logged as a warning). No snapshot is taken
+        /// first, so neither can itself be undone through AddressTeller (<c>PreExecutionSnapshotPath</c> stays empty): call <see cref="SaveSnapshot"/>
+        /// first to keep the current state. The preview says so in <c>Cautions</c> for both modes; confirm with a human before executing. A restore
+        /// never removes entries. Each issue the restore reports is logged as a warning.
+        /// </para>
+        /// <para>
+        /// Snapshot entries whose asset no longer exists, whose group is missing, or whose asset is on disk but not imported yet are skipped (call
+        /// <see cref="RefreshAssetDatabase"/> and preview again for the last kind). Refused with <c>PathOutOfScope</c> when <paramref name="path"/>
+        /// is not a snapshot file inside the snapshot folder, <c>SnapshotLoadFailed</c> when it cannot be read, <c>InvalidArgument</c> for an
+        /// unknown mode, and <c>DuplicateAssetEntry</c> or the common reasons. It is <c>NoChanges</c> when nothing would change, and also when the
+        /// executed restore turns out to have changed nothing (<c>WriteStarted</c> is then still true). The mode and the
+        /// snapshot's path and content are part of the plan. The same <c>PlanId</c>, <c>PlanMismatch</c>, saving, logging and last-result file behavior
+        /// as <see cref="ApplyAll"/> applies.
+        /// </para>
+        /// </remarks>
+        /// <param name="path">Absolute path of the snapshot, as returned by <see cref="ListSnapshots"/>. It must be inside the snapshot folder and follow the snapshot file naming rule.</param>
+        /// <param name="mode">How to treat labels that are not in the snapshot. There is no default: choose it deliberately.</param>
+        /// <param name="planId">The <c>PlanId</c> of a preview of this operation with the same <paramref name="path"/> and <paramref name="mode"/>. <c>null</c> or empty previews.</param>
+        /// <param name="detailLimit">Maximum number of elements per detail array. <c>null</c> uses <see cref="AddressTellerOperationResult.DefaultDetailLimit"/>.</param>
+        public static AddressTellerOperationResult RestoreSnapshot(string path, SnapshotRestoreMode mode, string planId = null, int? detailLimit = null)
+        {
+            var requested = NormalizePlanId(planId);
+            return AutomationGuard.Run(nameof(RestoreSnapshot), AutomationRequirements.Addressables, ctx =>
+            {
+                if (!Enum.IsDefined(typeof(SnapshotRestoreMode), mode))
+                    return AutomationResultConverter.Refused(nameof(RestoreSnapshot), AddressTellerRefusalReasons.InvalidArgument,
+                        $"The mode '{(int)mode}' is not a SnapshotRestoreMode. Use Additive or Exact.");
+
+                if (!AutomationPaths.TryResolveSnapshotPath(path, AddressTellerSettings.GetSnapshotFolderAbsolutePath(), out var full, out var scopeError))
+                    return AutomationResultConverter.Refused(nameof(RestoreSnapshot), AddressTellerRefusalReasons.PathOutOfScope, scopeError);
+
+                return AutomationTwoStep.Run(
+                    ctx,
+                    Limit(detailLimit),
+                    buildPlan: () => SnapshotRestoreOperation.Plan(ctx.Settings, full, mode),
+                    toPreview: AutomationResultConverter.FromRestorePlan,
+                    hasNothingToExecute: AutomationResultConverter.HasNoPlannedChanges,
+                    execute: (plan, markWriteStarted) =>
+                    {
+                        // 実行前スナップショットは取らない（現行仕様）ので、渡すパスは無い。
+                        var executed = SnapshotRestoreOperation.Execute(ctx.Settings, plan, () => markWriteStarted(null));
+                        // 復元が報告した issue は、管理ウィンドウの Restore と同じく 1 件ずつ Warning にする。
+                        foreach (var issue in executed.Issues)
+                            Debug.LogWarning(EntryRemovalLog.RestoreIssue(issue));
+                        return (applied, limit) => AutomationResultConverter.FromRestoreResult(plan, executed, applied, limit, requested);
+                    },
+                    // Exact が外したラベルは戻せないので、実測の差分から 1 件ずつ Warning にする（Additive は外さないので出ない）。
+                    logApplied: (_, applied) => LogRemovedLabels(applied));
+            }, requested);
+        }
+
+        /// <summary>
+        /// Removes the definitions of labels that AddressTeller wrote earlier and that no entry uses now, in two steps: without
+        /// <paramref name="planId"/> it is a preview that writes nothing and lists the label definitions in
+        /// <see cref="AddressTellerOperationResult.Items"/> (kind <c>UnusedLabel</c>); with that <c>PlanId</c> the plan is computed again and applied
+        /// only if it is the same one (the removed ones are the items of kind <c>RemovedLabel</c>). Label definitions that AddressTeller did not write
+        /// are never touched.
+        /// </summary>
+        /// <remarks>
+        /// No entry changes, so <see cref="AddressTellerOperationResult.PlannedChanges"/> and <see cref="AddressTellerOperationResult.AppliedChanges"/>
+        /// stay empty. No snapshot is taken first (the definitions are not part of a snapshot), so it cannot be undone through AddressTeller; the preview
+        /// says so in <c>Cautions</c>. It is <c>NoChanges</c> when there is no such label. Each removed definition is logged as a warning, and each run as one line.
+        /// The same <c>PlanId</c>, <c>PlanMismatch</c>, saving and last-result file behavior as <see cref="ApplyAll"/> applies.
+        /// </remarks>
+        /// <param name="planId">The <c>PlanId</c> of a preview of this operation. <c>null</c> or empty previews.</param>
+        /// <param name="detailLimit">Maximum number of elements per detail array. <c>null</c> uses <see cref="AddressTellerOperationResult.DefaultDetailLimit"/>.</param>
+        public static AddressTellerOperationResult RemoveUnusedManagedLabels(string planId = null, int? detailLimit = null)
+        {
+            var requested = NormalizePlanId(planId);
+            return AutomationGuard.Run(nameof(RemoveUnusedManagedLabels), AutomationRequirements.Addressables, ctx =>
+                AutomationTwoStep.Run(
+                    ctx,
+                    Limit(detailLimit),
+                    buildPlan: () => RemoveUnusedManagedLabelsOperation.Plan(ctx.Settings),
+                    toPreview: AutomationResultConverter.FromRemoveUnusedManagedLabelsPlan,
+                    // この操作の差分はラベル定義（Items）で、エントリの差分（PlannedChanges）は常に空。Items の全件数（切り詰め前）で判定する。
+                    hasNothingToExecute: preview => preview.Summary.ItemCount == 0,
+                    execute: (plan, markWriteStarted) =>
+                    {
+                        var executed = RemoveUnusedManagedLabelsOperation.Execute(ctx.Settings, plan, () => markWriteStarted(null));
+                        return (applied, limit) => AutomationResultConverter.FromRemoveUnusedManagedLabelsResult(plan, executed, limit, requested);
+                    }),
+                requested);
+        }
+
+        /// <summary>
+        /// Removes the Addressables entries whose asset no longer exists (Missing entries), in two steps: without <paramref name="planId"/> it is a
+        /// preview that writes nothing and lists them in <see cref="AddressTellerOperationResult.PlannedChanges"/> (each entry's <c>Path</c> is the
+        /// path Addressables cached, which may be empty, and <c>Note</c> classifies it as <c>UnderAssets</c>, <c>UnderPackages</c> or
+        /// <c>NoCachedPath</c>); with that <c>PlanId</c> the plan is computed again and applied only if it is the same one. Always confirm the preview
+        /// with a human before executing: an asset may only be temporarily unavailable.
+        /// </summary>
+        /// <remarks>
+        /// <para>
+        /// Details: <c>PendingImportCount</c> is the number of entries whose asset is on disk but not imported yet; they are left out, so call
+        /// <see cref="RefreshAssetDatabase"/> and preview again when it is above 0. <c>PackageCheck</c> is the result of comparing the packages in
+        /// <c>Packages/manifest.json</c> with those the Package Manager resolved. When a Missing entry exists and some package is not resolved, the preview is
+        /// Refused with <c>UnresolvedPackages</c> (assets inside it look missing): ask a human to install or repair the packages. When the check could not
+        /// be performed (<c>PackageCheck.Checked</c> is false), the preview is not refused, and <c>Cautions</c> carries the reason.
+        /// </para>
+        /// <para>
+        /// Before it removes anything it saves a snapshot under <c>SnapshotFolder/Clear</c> and returns its path in
+        /// <see cref="AddressTellerOperationResult.PreExecutionSnapshotPath"/>; <see cref="RestoreSnapshot"/> can return to it (an entry whose asset is
+        /// still missing is skipped by a restore, so it does not come back). If it cannot be saved, nothing is removed and the result is Refused with
+        /// <c>SnapshotSaveFailed</c>. An entry whose asset came back, or is waiting to be imported, by the time of the removal is kept and listed in
+        /// <see cref="AddressTellerOperationResult.Items"/> as <c>KeptBecauseExists</c> or <c>KeptBecausePendingImport</c>. It is <c>NoChanges</c> when nothing
+        /// is removed. The unresolved packages are part of the plan, and the same <c>PlanId</c>, <c>PlanMismatch</c>, saving, logging and last-result file
+        /// behavior as <see cref="ApplyAll"/> applies.
+        /// </para>
+        /// </remarks>
+        /// <param name="planId">The <c>PlanId</c> of a preview of this operation. <c>null</c> or empty previews.</param>
+        /// <param name="detailLimit">Maximum number of elements per detail array. <c>null</c> uses <see cref="AddressTellerOperationResult.DefaultDetailLimit"/>.</param>
+        public static AddressTellerOperationResult RemoveEntriesForMissingAssets(string planId = null, int? detailLimit = null)
+        {
+            var requested = NormalizePlanId(planId);
+            return AutomationGuard.Run(nameof(RemoveEntriesForMissingAssets), AutomationRequirements.Addressables, ctx =>
+                AutomationTwoStep.Run(
+                    ctx,
+                    Limit(detailLimit),
+                    // 実行呼び出しでも Plan を作り直すので、未解決パッケージの照合も実行の直前に取り直す（指紋に入る）。
+                    buildPlan: () => MissingAssetEntryRepairService.Plan(ctx.Settings, AutomationGuard.s_findUnresolvedPackages()),
+                    toPreview: AutomationResultConverter.FromMissingRepairPlan,
+                    hasNothingToExecute: AutomationResultConverter.HasNoPlannedChanges,
+                    execute: (plan, markWriteStarted) =>
+                    {
+                        // 削除前スナップショット（Clear）の保存後、削除の直前に Running を書く。保存先が Assets 配下でも Refresh は呼ばない。
+                        var executed = MissingAssetEntryRepairService.Execute(ctx.Settings, plan, markWriteStarted, refreshAssetDatabase: false);
+                        LogMissingKept(executed);
+                        return (applied, limit) => AutomationResultConverter.FromMissingRepairResult(plan, executed, applied, limit, requested);
+                    },
+                    // 消えたエントリの Warning は、実測の差分から 1 件ずつ（途中で例外が出ても、消えた分は残る）。
+                    // 旧パスのキャッシュは、実測の差分に無い補足なので Plan の対象から引く。
+                    logApplied: (plan, applied) => LogRemovedEntries(
+                        applied, plan.Targets.ToDictionary(t => t.Guid ?? string.Empty, t => t.CachedPath ?? string.Empty, StringComparer.Ordinal))),
+                requested);
+        }
+
         // ---------------------------------------------------------------------------------
         // 書き込み系の補助
         // ---------------------------------------------------------------------------------
+
+        /// <summary>
+        /// 実測の差分で消えたエントリを 1 件ずつ Warning でログする（GroupName、Guid の Ordinal 昇順）。Clear と Missing 修復の操作層は
+        /// 何もログしない（呼び出し側の責務）ので、ファサードが出す。<paramref name="cachedPaths"/> が null なら Clear の文面
+        /// （メニューの Clear All と同じ）、あれば Missing 修復の文面（メニューと同じ。旧パスは GUID から引く）。
+        /// </summary>
+        private static void LogRemovedEntries(SnapshotDiff applied, IReadOnlyDictionary<string, string> cachedPaths)
+        {
+            foreach (var entry in applied.Removed.OrderBy(e => e.GroupName, StringComparer.Ordinal).ThenBy(e => e.Guid, StringComparer.Ordinal))
+            {
+                if (cachedPaths == null)
+                {
+                    Debug.LogWarning(EntryRemovalLog.Cleared(entry.Guid, entry.GroupName, entry.Address, entry.Labels));
+                    continue;
+                }
+
+                cachedPaths.TryGetValue(entry.Guid ?? string.Empty, out var cachedPath);
+                Debug.LogWarning(EntryRemovalLog.RemovedForMissingAsset(entry.Guid, entry.GroupName, entry.Address, entry.Labels, cachedPath ?? string.Empty));
+            }
+        }
+
+        /// <summary>
+        /// 実測の差分で、エントリから外れたラベルを 1 件ずつ Warning でログする（Restore の Exact）。
+        /// エントリごとに GroupName、Guid の Ordinal 昇順、ラベルは Ordinal 昇順。
+        /// </summary>
+        private static void LogRemovedLabels(SnapshotDiff applied)
+        {
+            foreach (var (before, after) in applied.Changed.OrderBy(c => c.After.GroupName, StringComparer.Ordinal).ThenBy(c => c.After.Guid, StringComparer.Ordinal))
+            {
+                foreach (var label in before.Labels.Except(after.Labels, StringComparer.Ordinal).OrderBy(l => l, StringComparer.Ordinal))
+                    Debug.LogWarning(EntryRemovalLog.LabelRemovedFromEntry(after.Guid, after.GroupName, after.Address, label));
+            }
+        }
+
+        /// <summary>
+        /// Missing 修復が残したエントリ（削除の直前にアセットが戻っていた・取り込み待ちだった）を 1 件ずつ Warning でログする。
+        /// 消したエントリの Warning は実測の差分から別に出す（<see cref="LogRemovedEntries"/>）。メニューと同じ文面。
+        /// </summary>
+        private static void LogMissingKept(MissingAssetRepairResult executed)
+        {
+            foreach (var entry in executed.SkippedRestored)
+                Debug.LogWarning(EntryRemovalLog.KeptBecauseAssetExistsAgain(entry.Guid, entry.GroupName, entry.Address));
+            foreach (var entry in executed.SkippedPendingImport)
+                Debug.LogWarning(EntryRemovalLog.KeptBecauseAssetNotImportedYet(entry.Guid, entry.GroupName, entry.Address));
+        }
 
         /// <summary>空・空白だけの planId は「なし」（プレビュー）として扱う。前後の空白は除く。</summary>
         private static string NormalizePlanId(string planId)

@@ -43,8 +43,12 @@ namespace AddressTeller.Editor
                     $"{pendingImport} snapshot {Plural(pendingImport, "entry is", "entries are")} skipped because the asset is on disk but not imported yet. "
                     + "Call RefreshAssetDatabase and preview again to include them.");
             }
-            if (plan.Mode == SnapshotRestoreMode.Exact)
-                result.Cautions.Add("Exact mode removes labels that are not in the snapshot, and no snapshot is taken first, so this cannot be undone through AddressTeller.");
+            // どちらの方式も、今のアドレス・グループをスナップショットの値で上書きし、実行前スナップショットは取らない。Exact はさらにラベルを外す。
+            result.Cautions.Add(plan.Mode == SnapshotRestoreMode.Exact
+                ? "Exact mode overwrites the address and group of the entries it restores and removes the labels that are not in the snapshot. "
+                    + "No snapshot is taken first, so this cannot be undone through AddressTeller. Call SaveSnapshot first to keep the current state. Confirm with a human before executing."
+                : "Additive mode overwrites the address and group of the entries it restores with the snapshot's. "
+                    + "No snapshot is taken first, so this cannot be undone through AddressTeller. Call SaveSnapshot first to keep the current state. Confirm with a human before executing.");
 
             var changes = result.PlannedChanges;
             if (plan.Diff.IsEmpty)
@@ -96,8 +100,18 @@ namespace AddressTeller.Editor
 
             SetExecuted(result, plan.Diff, appliedDiff, limit);
             result.Details.SnapshotEntryCount = executed.EntryCount;
-            result.Outcome = AddressTellerOutcomes.Executed;
             var applied = result.AppliedChanges;
+
+            // 書き込みには着手したが、実測の差分が空（Plan の後に状態が変わって既に同じだった、または作成を拒否された）。
+            // 変えていないものを Executed と言わない。着手の事実は WriteStarted が持つ。
+            if (IsEmpty(applied))
+            {
+                result.Outcome = AddressTellerOutcomes.NoChanges;
+                result.Summary.Text = $"RestoreSnapshot: nothing changed ({plan.Skipped.Count} of {executed.EntryCount} snapshot entries skipped).";
+                return Finish(result);
+            }
+
+            result.Outcome = AddressTellerOutcomes.Executed;
             result.Summary.Text = $"RestoreSnapshot executed ({plan.Mode}): {applied.AddedCount} added, {applied.ChangedCount} changed; "
                 + $"{plan.Skipped.Count} of {executed.EntryCount} snapshot entries skipped.";
             return Finish(result);

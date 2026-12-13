@@ -111,6 +111,15 @@ namespace AddressTeller.Editor
             => set == null || (set.AddedCount == 0 && set.RemovedCount == 0 && set.ChangedCount == 0);
 
         /// <summary>
+        /// プレビューの <see cref="AddressTellerOperationResult.PlannedChanges"/> が空か。差分を PlannedChanges に載せる操作
+        /// （ApplyAll・ClearAll・RestoreSnapshot・RemoveEntriesForMissingAssets）が、照合を通った Previewed の Plan を実行しても
+        /// 書くものが無いかの判定（<see cref="AutomationTwoStep.Run{TPlan}"/> の <c>hasNothingToExecute</c>）に使う。
+        /// 差分を Items に載せる操作（RemoveUnusedManagedLabels）には使えない（PlannedChanges は常に空になる）。
+        /// </summary>
+        internal static bool HasNoPlannedChanges(AddressTellerOperationResult result)
+            => result == null || IsEmpty(result.PlannedChanges);
+
+        /// <summary>
         /// 2 段階操作の実行中に例外が出て終わった結果（<see cref="AddressTellerOutcomes.Failed"/>）。書き込みに着手していて、
         /// 実測の差分（<paramref name="appliedDiff"/>）が空でなければ <see cref="AddressTellerOperationResult.PartiallyApplied"/>。
         /// 計画した差分は載せない（どの操作でも、例外の後に残る事実は実測だけ）。

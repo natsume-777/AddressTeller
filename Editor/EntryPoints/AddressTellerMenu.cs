@@ -204,7 +204,7 @@ namespace AddressTeller.Editor
             }
 
             foreach (var entry in result.Cleared)
-                Debug.LogWarning($"[AddressTeller] Cleared entry: guid={entry.Guid}, group='{entry.GroupName}', address='{entry.Address}', labels=[{string.Join(", ", entry.Labels)}]");
+                Debug.LogWarning(EntryRemovalLog.Cleared(entry.Guid, entry.GroupName, entry.Address, entry.Labels));
 
             Debug.Log($"[AddressTeller] Clear All completed: {result.Cleared.Count} entry/entries removed (scope=Managed). Snapshot: {result.SnapshotPath}");
         }
@@ -314,7 +314,7 @@ namespace AddressTeller.Editor
 
             var cleared = AddressTellerClearService.Clear(settings, cliArgs.ClearScope, ownedGroups);
             foreach (var entry in cleared)
-                Debug.LogWarning($"[AddressTeller] Cleared entry: guid={entry.Guid}, group='{entry.GroupName}', address='{entry.Address}', labels=[{string.Join(", ", entry.Labels)}]");
+                Debug.LogWarning(EntryRemovalLog.Cleared(entry.Guid, entry.GroupName, entry.Address, entry.Labels));
 
             Debug.Log($"[AddressTeller] Clear All completed: {cleared.Count} entry/entries removed (scope={cliArgs.ClearScope}). Snapshot: {snapshotPath}");
 

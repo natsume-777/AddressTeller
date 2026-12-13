@@ -53,8 +53,11 @@ namespace AddressTeller.Editor
             return Finish(result);
         }
 
-        /// <summary>Clear All の実行結果。実行前に保存した Clear スナップショットのパスは PreExecutionSnapshotPath に載せる。</summary>
-        internal static AddressTellerOperationResult FromClearResult(ClearAllPlan plan, ClearAllResult executed, int detailLimit, string requestedPlanId)
+        /// <summary>
+        /// Clear All の実行結果。実行前に保存した Clear スナップショットのパスは PreExecutionSnapshotPath に載せる。
+        /// 消した件数と AppliedChanges は、操作層の自己申告ではなく実行の前後の実測の差分（<paramref name="appliedDiff"/>）を使う。
+        /// </summary>
+        internal static AddressTellerOperationResult FromClearResult(ClearAllPlan plan, ClearAllResult executed, SnapshotDiff appliedDiff, int detailLimit, string requestedPlanId)
         {
             if (plan == null) throw new ArgumentNullException(nameof(plan));
             if (executed == null) throw new ArgumentNullException(nameof(executed));
@@ -76,17 +79,11 @@ namespace AddressTeller.Editor
                     return Fail(result, "The plan was stopped and cannot be executed.");
             }
 
-            var cleared = RemovedDiff(executed.Cleared.Select(c => new SnapshotEntry
-            {
-                Guid = c.Guid,
-                Address = c.Address,
-                GroupName = c.GroupName,
-                Labels = (c.Labels ?? Array.Empty<string>()).ToList(),
-            }));
-            SetExecuted(result, RemovedDiff(plan.Targets), cleared, limit);
+            SetExecuted(result, RemovedDiff(plan.Targets), appliedDiff, limit);
             result.PreExecutionSnapshotPath = executed.SnapshotPath ?? string.Empty;
             result.Outcome = AddressTellerOutcomes.Executed;
-            result.Summary.Text = $"ClearAll executed: {executed.Cleared.Count} {Plural(executed.Cleared.Count, "entry", "entries")} removed.";
+            var removed = result.AppliedChanges.RemovedCount;
+            result.Summary.Text = $"ClearAll executed: {removed} {Plural(removed, "entry", "entries")} removed.";
             return Finish(result);
         }
 
@@ -151,8 +148,10 @@ namespace AddressTeller.Editor
         /// <summary>
         /// Missing 修復の実行結果。削除前に保存した Clear スナップショットのパスは PreExecutionSnapshotPath に載せる。
         /// 削除の時点でアセットが戻っていた・取り込み待ちだったエントリは、Items の KeptBecauseExists / KeptBecausePendingImport に載せる。
+        /// 消した件数と AppliedChanges は実行の前後の実測の差分（<paramref name="appliedDiff"/>）を使い、操作層の自己申告
+        /// （<c>executed.Removed</c>）は Path / Note の補足にだけ使う。
         /// </summary>
-        internal static AddressTellerOperationResult FromMissingRepairResult(MissingAssetRepairPlan plan, MissingAssetRepairResult executed, int detailLimit, string requestedPlanId)
+        internal static AddressTellerOperationResult FromMissingRepairResult(MissingAssetRepairPlan plan, MissingAssetRepairResult executed, SnapshotDiff appliedDiff, int detailLimit, string requestedPlanId)
         {
             if (plan == null) throw new ArgumentNullException(nameof(plan));
             if (executed == null) throw new ArgumentNullException(nameof(executed));
@@ -175,9 +174,10 @@ namespace AddressTeller.Editor
 
             var overrides = MissingOverrides(plan.Targets);
             foreach (var pair in MissingOverrides(executed.Removed)) overrides[pair.Key] = pair.Value;
-            result.PlannedChanges = ToChangeSet(RemovedDiff(plan.Targets.Select(ToSnapshotEntry)), limit, result, overrides);
-            result.AppliedChanges = ToChangeSet(RemovedDiff(executed.Removed.Select(ToSnapshotEntry)), limit, result, overrides);
-            result.PlannedMatchesActual = SameDiff(RemovedDiff(plan.Targets.Select(ToSnapshotEntry)), RemovedDiff(executed.Removed.Select(ToSnapshotEntry)));
+            var plannedDiff = RemovedDiff(plan.Targets.Select(ToSnapshotEntry));
+            result.PlannedChanges = ToChangeSet(plannedDiff, limit, result, overrides);
+            result.AppliedChanges = ToChangeSet(appliedDiff, limit, result, overrides);
+            result.PlannedMatchesActual = SameDiff(plannedDiff, appliedDiff);
             result.PreExecutionSnapshotPath = executed.SnapshotPath ?? string.Empty;
 
             var items = executed.SkippedRestored.Select(e => KeptItem("KeptBecauseExists", e)).ToList();
@@ -188,7 +188,8 @@ namespace AddressTeller.Editor
             {
                 result.WriteStarted = true;
                 result.Outcome = AddressTellerOutcomes.Executed;
-                result.Summary.Text = $"RemoveEntriesForMissingAssets executed: {executed.Removed.Count} {Plural(executed.Removed.Count, "entry", "entries")} removed, "
+                var removed = result.AppliedChanges.RemovedCount;
+                result.Summary.Text = $"RemoveEntriesForMissingAssets executed: {removed} {Plural(removed, "entry", "entries")} removed, "
                     + $"{items.Count} kept.";
                 return Finish(result);
             }

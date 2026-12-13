@@ -44,7 +44,11 @@ namespace AddressTeller.Editor
         /// （再検査するのは設定ゲートだけ）。
         /// 前の呼び出しで得た Plan を実行するときは、呼び出し側が Plan を作り直して Fingerprint を照合し、作り直した Plan を渡す。
         /// </summary>
-        public static RemoveUnusedManagedLabelsResult Execute(AddressableAssetSettings settings, RemoveUnusedManagedLabelsPlan plan)
+        /// <param name="beforeWrite">
+        /// 設定ゲートを通り、最初の書き込み（ラベル定義の削除）に進む直前に 1 回呼ぶ。設定ゲートで止めた場合は呼ばない。
+        /// ファサードが、書き込みに着手したことを結果ファイルへ残すために使う。メニューは渡さない。
+        /// </param>
+        public static RemoveUnusedManagedLabelsResult Execute(AddressableAssetSettings settings, RemoveUnusedManagedLabelsPlan plan, Action beforeWrite = null)
         {
             if (settings == null) throw new ArgumentNullException(nameof(settings));
             if (plan == null) throw new ArgumentNullException(nameof(plan));
@@ -53,6 +57,8 @@ namespace AddressTeller.Editor
             // Plan の段階で 1 回ログして止まる）。設定が読めなかった古い Plan を再利用する呼び出し側への安全網。
             if (!AddressTellerSettings.EnsureLoaded().Success || plan.SettingsLoadFailed)
                 return new RemoveUnusedManagedLabelsResult(RemoveUnusedManagedLabelsOutcome.SettingsLoadFailed, null);
+
+            beforeWrite?.Invoke();
 
             UnusedManagedLabelCleaner.Remove(settings, plan.Labels);
             return new RemoveUnusedManagedLabelsResult(RemoveUnusedManagedLabelsOutcome.Removed, plan.Labels);

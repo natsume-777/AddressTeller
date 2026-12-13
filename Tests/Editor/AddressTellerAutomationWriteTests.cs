@@ -703,6 +703,58 @@ namespace AddressTeller.Editor.Tests
         }
 
         [Test]
+        public void ApplyAll_WhenTheSettingsFileIsBroken_IsRefused_WithoutTouchingTheResultFile()
+        {
+            _rules = new AddressRuleBase[] { new StubFolderRule() };
+            Prefab("Foo.prefab");
+            var preview = PreviewApply();
+            BreakSettingsFile();
+
+            var previewAgain = AddressTellerAutomation.ApplyAll();
+            var result = AddressTellerAutomation.ApplyAll(preview.PlanId);
+
+            Assert.AreEqual(AddressTellerRefusalReasons.SettingsLoadFailed, previewAgain.RefusalReason);
+            Assert.AreEqual(AddressTellerRefusalReasons.SettingsLoadFailed, result.RefusalReason);
+            Assert.IsFalse(result.WriteStarted);
+            Assert.IsFalse(File.Exists(_resultFilePath), "ガードが止めた拒否は結果ファイルを書かない。");
+        }
+
+        [Test]
+        public void UndoLastApply_WhenTheSettingsFileIsBroken_IsRefused_WithoutTouchingTheResultFile()
+        {
+            BuildUndoScenario();
+            var preview = AddressTellerAutomation.UndoLastApply();
+            BreakSettingsFile();
+
+            var previewAgain = AddressTellerAutomation.UndoLastApply();
+            var result = AddressTellerAutomation.UndoLastApply(preview.PlanId);
+
+            Assert.AreEqual(AddressTellerRefusalReasons.SettingsLoadFailed, previewAgain.RefusalReason);
+            Assert.AreEqual(AddressTellerRefusalReasons.SettingsLoadFailed, result.RefusalReason);
+            Assert.IsFalse(result.WriteStarted);
+            Assert.IsFalse(File.Exists(_resultFilePath), "ガードが止めた拒否は結果ファイルを書かない。");
+        }
+
+        [Test]
+        public void SaveSnapshot_WhenTheSettingsFileIsBroken_IsRefused_AndSavesNoFile()
+        {
+            AddEntry(GuidOf(Prefab("Foo.prefab")), StubGroup, "Foo");
+            BreakSettingsFile();
+
+            var result = AddressTellerAutomation.SaveSnapshot();
+
+            Assert.AreEqual(AddressTellerRefusalReasons.SettingsLoadFailed, result.RefusalReason);
+            Assert.IsEmpty(Directory.GetFiles(SnapshotRoot, "*.json"), "拒否したときはスナップショットのファイルを作らない。");
+            Assert.IsFalse(File.Exists(_resultFilePath));
+        }
+
+        private static void BreakSettingsFile()
+        {
+            File.WriteAllText(AddressTellerSettingsAsset.AbsoluteFilePath, "not a settings file");
+            AddressTellerSettingsAsset.ResetInMemoryState();
+        }
+
+        [Test]
         public void UndoLastApply_WithoutAnAutoSnapshot_IsRefusedWithNoUndoTarget()
         {
             _rules = new AddressRuleBase[] { new OwnStubGroupRule() };
@@ -800,6 +852,7 @@ namespace AddressTeller.Editor.Tests
             var preview = AddressTellerAutomation.ApplyAll(null, false);
             Assert.AreEqual(AddressTellerOutcomes.Previewed, preview.Outcome, "前提: 差分が空でも issue があれば Previewed。");
             Assert.AreEqual(0, preview.PlannedChanges.AddedCount + preview.PlannedChanges.RemovedCount + preview.PlannedChanges.ChangedCount);
+            Assert.IsTrue(preview.Details.UndoAvailable, "前提: プレビューは「実行したら戻せる」と言う。");
 
             var first = AddressTellerAutomation.ApplyAll(preview.PlanId, false);
             var second = AddressTellerAutomation.ApplyAll(preview.PlanId, false);
@@ -807,6 +860,8 @@ namespace AddressTeller.Editor.Tests
             Assert.AreEqual(AddressTellerOutcomes.NoChanges, first.Outcome);
             Assert.AreEqual(AddressTellerOutcomes.NoChanges, second.Outcome);
             Assert.IsFalse(first.WriteStarted);
+            Assert.IsFalse(first.Details.UndoAvailable, "実行していないので、戻せる状態が残ったように読める値を引き継がない。");
+            Assert.IsFalse(second.Details.UndoAvailable);
             Assert.AreEqual(preview.PlanId, first.PlanId, "照合を通った Plan の NoChanges は、その PlanId を持つ。");
             Assert.AreEqual(preview.PlanId, first.RequestedPlanId);
             Assert.IsNotEmpty(first.Issues, "Issues は付けたまま。");
@@ -1047,6 +1102,8 @@ namespace AddressTeller.Editor.Tests
         public void ApplyAll_AutoCreatedGroup_IsSavedWithTheSettings()
         {
             AddressTellerSettings.AutoCreateMissingGroups = true;
+            // 作るグループはデフォルトグループのスキーマを複製する。スキーマを持つデフォルトグループを用意して、複製されたスキーマの保存を確かめる。
+            Settings.CreateGroup("SchemaSource", true, false, false, null, typeof(UnityEditor.AddressableAssets.Settings.GroupSchemas.BundledAssetGroupSchema));
             _rules = new AddressRuleBase[] { new NewGroupRule() };
             Prefab("Foo.prefab");
             var preview = PreviewApply();
@@ -1059,6 +1116,7 @@ namespace AddressTeller.Editor.Tests
             var created = Settings.FindGroup("AutoCreatedGroup");
             Assert.IsNotNull(created);
             CollectionAssert.Contains(saved, created, "作ったグループも保存の対象。");
+            Assert.IsNotEmpty(created.Schemas, "前提: デフォルトグループのスキーマが複製されている（空だと下のループが何も確かめない）。");
             foreach (var schema in created.Schemas)
                 CollectionAssert.Contains(saved, schema, "グループのスキーマは別の .asset なので、グループと一緒に保存する。");
             CollectionAssert.Contains(saved, Settings);
