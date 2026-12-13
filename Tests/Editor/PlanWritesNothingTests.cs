@@ -237,6 +237,19 @@ namespace AddressTeller.Editor.Tests
             Assert.AreEqual(AddressTellerOutcomes.Executed, preview.Outcome, preview.Message);
         }
 
+        [Test]
+        public void ClearAllWithScopeAll_WithNoGroups_IsNotRefused_AndWritesNothing()
+        {
+            // scope=All はルールを評価しないので、書き込み可能なグループが無くても事前検査で断らない。
+            var before = Record();
+            Assert.AreEqual(0, before.GroupCount, "前提: グループが 1 つも無い。");
+
+            var preview = AddressTellerAutomation.ClearAll(scope: ClearScope.All);
+
+            Assert.AreNotEqual(AddressTellerOutcomes.Refused, preview.Outcome, preview.Message);
+            AssertUnchanged(before);
+        }
+
         // ---------------------------------------------------------------------------------
         // DefaultGroupResolver.Resolve: DefaultGroup の getter と同じ選び方
         // ---------------------------------------------------------------------------------

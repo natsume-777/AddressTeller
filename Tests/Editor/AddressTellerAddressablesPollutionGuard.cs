@@ -42,10 +42,9 @@ namespace AddressTeller.Editor.Tests
         private byte[] _labelLedgerBytesBefore;
         private string _labelLedgerTempOverridePath;
 
-        // 本番の設定が指すスナップショットフォルダ（既定ではプロジェクトルート直下の AddressTellerSnapshots/）のファイル一覧。テストが本番のスナップショットフォルダへ
-        // 書いていないことを、実行前後の差で確かめる（実行前から在るファイルは差に入らない。消しもしない）。
+        // 本番の設定が指すスナップショットフォルダ（既定ではプロジェクトルート直下の AddressTellerSnapshots/）。テストが本番のスナップショットフォルダへ
+        // 書いていないことを、実行前後のファイル一覧の差（_watchedRoots）で確かめる。実行前から在るファイルは消さない。
         private string _productionSnapshotFolder;
-        private HashSet<string> _snapshotFilesBefore;
 
         [OneTimeSetUp]
         public void CaptureBaselineAndDisablePostprocessor()
@@ -81,7 +80,6 @@ namespace AddressTeller.Editor.Tests
                 _productionSnapshotFolder = Path.GetFullPath(Path.Combine(
                     Path.GetDirectoryName(Application.dataPath), AddressTellerSettings.DefaultSnapshotFolder));
             }
-            _snapshotFilesBefore = ListSnapshotFolderFiles(_productionSnapshotFolder);
 
             // 本番の AddressTeller 設定ファイルをバイト列として退避する（不在なら null）。
             _addressTellerSettingsPath = AddressTellerSettingsAsset.AbsoluteFilePath;
@@ -108,6 +106,186 @@ namespace AddressTeller.Editor.Tests
                 Path.GetTempPath(), $"AddressTellerLabelLedger_PollutionGuard_{Guid.NewGuid():N}.json");
             AddressTellerLabelLedger.FilePathOverride = _labelLedgerTempOverridePath;
             AddressTellerLabelLedger.ResetInMemoryState();
+
+            // 実行中に増えたファイルを終了時に掃除するため、監視する場所の実行前の状態を記録する。
+            // 設定ファイルと台帳は上の CheckAndRestoreFile が扱うので、ここでは除く。
+            var projectRoot = Path.GetDirectoryName(Application.dataPath);
+            var handled = new[] { _addressTellerSettingsPath, _labelLedgerPath };
+            _watchedRoots.Clear();
+            // 既定の保存先（プロジェクトルート直下の AddressTellerSnapshots/）は掃除の対象になる。設定が指す保存先がプロジェクトルート自身、
+            // 予約フォルダ、ルートの外のときは、増減の報告だけにする（IsSafeToCleanSnapshotFolder）。
+            // 見る範囲は製品が書く場所だけ（再帰しない）: 直下と Auto/・Clear/ にある AddressTellerSnapshot_*.json とその .meta。
+            // 保存先がルートや Assets や外部パスを指していても、関係のないファイルは列挙も削除もしない。
+            var snapshotRoot = CaptureRoot(
+                _productionSnapshotFolder,
+                new[] { string.Empty, AddressTellerAutoSnapshotService.AutoFolderName, AddressTellerClearSnapshotService.ClearFolderName },
+                new[] { SnapshotFileHelper.FilePrefix + "*.json", SnapshotFileHelper.FilePrefix + "*.json.meta" },
+                trackDirs: true, handled);
+            snapshotRoot.MayDelete = IsSafeToCleanSnapshotFolder(projectRoot, snapshotRoot.Dir);
+            _watchedRoots.Add(snapshotRoot);
+            _watchedRoots.Add(CaptureRoot(
+                Path.Combine(projectRoot, "ProjectSettings"), new[] { string.Empty }, new[] { "AddressTeller*" }, trackDirs: false, handled));
+            _watchedRoots.Add(CaptureRoot(
+                Path.Combine(projectRoot, "Library", "AddressTeller"), new[] { string.Empty }, new[] { "*" }, trackDirs: true, handled));
+        }
+
+        // スナップショットフォルダとして掃除の対象にしてはならない、プロジェクトルート直下のフォルダ名。
+        private static readonly string[] ReservedProjectFolders =
+            { "Assets", "Library", "Temp", "Logs", "ProjectSettings", "Packages", "UserSettings" };
+
+        /// <summary>
+        /// スナップショットフォルダを掃除してよいか。プロジェクトルートの配下で（ルート自身は不可）、予約フォルダ
+        /// （<see cref="ReservedProjectFolders"/>）とその配下のどれでもないときだけ true。設定しだいで保存先が
+        /// ルート自身・Assets・外部の絶対パスになりうるため、この確認を通らない保存先では、増えたスナップショットファイルを報告するだけにする。
+        /// </summary>
+        internal static bool IsSafeToCleanSnapshotFolder(string projectRoot, string folder)
+        {
+            try
+            {
+                var root = Path.GetFullPath(projectRoot).TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar);
+                var full = Path.GetFullPath(folder).TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar);
+                var prefix = root + Path.DirectorySeparatorChar;
+                if (!full.StartsWith(prefix, StringComparison.OrdinalIgnoreCase)) return false; // 外、またはルート自身
+                var first = full.Substring(prefix.Length).Split(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar)[0];
+                return !ReservedProjectFolders.Contains(first, StringComparer.OrdinalIgnoreCase);
+            }
+            catch (Exception)
+            {
+                return false;
+            }
+        }
+
+        /// <summary>掃除の対象として監視する 1 か所の、実行前の状態。</summary>
+        private sealed class WatchedRoot
+        {
+            public string Dir;
+            /// <summary>Dir からの相対で見るフォルダ（空文字は Dir 自身）。サブフォルダは再帰せず、ここに挙げたものだけ。</summary>
+            public string[] SubDirs;
+            /// <summary>各フォルダで見るファイル名のパターン（再帰しない）。</summary>
+            public string[] Patterns;
+            /// <summary>実行前に無く、いま空になったフォルダを消すか（見ているフォルダだけが対象）。</summary>
+            public bool TrackDirs;
+            public string[] Excluded;
+            public Dictionary<string, (long length, long ticks)> FilesBefore;
+            public HashSet<string> DirsBefore;
+            /// <summary>実行前の一覧を最後まで取れたか。取れていなければ「一覧に無い」を削除の根拠にしない。</summary>
+            public bool BeforeComplete;
+            /// <summary>この場所を掃除してよいか（範囲の確認。false なら増減を報告するだけ）。</summary>
+            public bool MayDelete = true;
+        }
+
+        private readonly List<WatchedRoot> _watchedRoots = new();
+
+        private static string NormalizePath(string path) => Path.GetFullPath(path);
+
+        private static WatchedRoot CaptureRoot(string dir, string[] subDirs, string[] patterns, bool trackDirs, string[] excluded)
+        {
+            var root = new WatchedRoot
+            {
+                Dir = NormalizePath(dir),
+                SubDirs = subDirs,
+                Patterns = patterns,
+                TrackDirs = trackDirs,
+                Excluded = excluded.Select(NormalizePath).ToArray(),
+            };
+            root.BeforeComplete = ScanRoot(root, out root.FilesBefore, out root.DirsBefore);
+            return root;
+        }
+
+        /// <summary>一覧を取る。最後まで取れたときだけ true（途中で例外が出たら false で、files / dirs は途中まで）。</summary>
+        private static bool ScanRoot(
+            WatchedRoot root, out Dictionary<string, (long length, long ticks)> files, out HashSet<string> dirs)
+        {
+            files = new Dictionary<string, (long length, long ticks)>(StringComparer.OrdinalIgnoreCase);
+            dirs = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+            try
+            {
+                foreach (var sub in root.SubDirs)
+                {
+                    var dir = sub.Length == 0 ? root.Dir : NormalizePath(Path.Combine(root.Dir, sub));
+                    if (!Directory.Exists(dir)) continue;
+                    // ジャンクション・シンボリックリンクのサブフォルダは辿らない。
+                    if (sub.Length > 0 && (File.GetAttributes(dir) & FileAttributes.ReparsePoint) != 0) continue;
+
+                    if (root.TrackDirs) dirs.Add(dir);
+                    foreach (var pattern in root.Patterns)
+                    {
+                        foreach (var file in Directory.GetFiles(dir, pattern, SearchOption.TopDirectoryOnly))
+                        {
+                            var full = NormalizePath(file);
+                            if (root.Excluded.Any(e => string.Equals(e, full, StringComparison.OrdinalIgnoreCase))) continue;
+                            var info = new FileInfo(full);
+                            files[full] = (info.Length, info.LastWriteTimeUtc.Ticks);
+                        }
+                    }
+                }
+                return true;
+            }
+            catch (Exception ex)
+            {
+                Debug.LogWarning($"[AddressTeller] 掃除対象の一覧取得に失敗した ('{root.Dir}'): {ex.Message}");
+                return false;
+            }
+        }
+
+        /// <summary>
+        /// 実行前の一覧に無かったファイルだけを消し、実行前に無かった空フォルダも消す。実行前からあるファイルは、
+        /// 中身が変わっていても消さず、変更として返す。「一覧に無い」ことを削除の根拠にするのは、実行前と終了時の
+        /// 両方の一覧を最後まで取れ、かつ範囲の確認（<see cref="WatchedRoot.MayDelete"/>）を通った場所だけ。
+        /// それ以外は、増えたファイルを <paramref name="notDeletedAdded"/> に載せるだけで消さない。
+        /// </summary>
+        private static void CleanupRoot(
+            WatchedRoot root, List<string> deleted, List<string> notDeletedAdded, List<string> failed,
+            List<string> removed, List<string> modified, List<string> scanIssues)
+        {
+            var afterComplete = ScanRoot(root, out var filesAfter, out var dirsAfter);
+            if (!root.BeforeComplete) scanIssues.Add($"{root.Dir}（実行前の一覧）");
+            if (!afterComplete) scanIssues.Add($"{root.Dir}（終了時の一覧）");
+            var canDelete = root.BeforeComplete && afterComplete && root.MayDelete;
+
+            // 両方の一覧が完全なときだけ、無くなったファイルを言える。
+            if (root.BeforeComplete && afterComplete)
+                removed.AddRange(root.FilesBefore.Keys.Where(k => !filesAfter.ContainsKey(k)).OrderBy(k => k, StringComparer.Ordinal));
+
+            foreach (var kvp in filesAfter.OrderBy(k => k.Key, StringComparer.Ordinal))
+            {
+                if (root.FilesBefore.TryGetValue(kvp.Key, out var before))
+                {
+                    if (before != kvp.Value) modified.Add(kvp.Key);
+                    continue;
+                }
+
+                if (!canDelete)
+                {
+                    notDeletedAdded.Add(kvp.Key);
+                    continue;
+                }
+
+                try
+                {
+                    File.Delete(kvp.Key);
+                    deleted.Add(kvp.Key);
+                }
+                catch (Exception ex)
+                {
+                    failed.Add($"{kvp.Key} ({ex.Message})");
+                }
+            }
+
+            // 深いフォルダから順に、実行前に無く、いま空のものを消す。
+            if (!canDelete) return;
+            foreach (var dir in dirsAfter.Where(d => !root.DirsBefore.Contains(d)).OrderByDescending(d => d.Length))
+            {
+                try
+                {
+                    if (Directory.Exists(dir) && !Directory.EnumerateFileSystemEntries(dir).Any())
+                        Directory.Delete(dir);
+                }
+                catch (Exception ex)
+                {
+                    failed.Add($"{dir} ({ex.Message})");
+                }
+            }
         }
 
         [OneTimeTearDown]
@@ -178,15 +356,22 @@ namespace AddressTeller.Editor.Tests
 
             var addressablesPolluted = settingsPolluted || sortSettingsPolluted || groupsPolluted;
 
-            // スナップショットフォルダは復元しない（実行前の一覧との差を報告するだけ。ファイルは消さない）。
-            var snapshotFilesAfter = ListSnapshotFolderFiles(_productionSnapshotFolder);
-            var addedSnapshotFiles = snapshotFilesAfter.Except(_snapshotFilesBefore, StringComparer.OrdinalIgnoreCase)
-                .OrderBy(f => f, StringComparer.Ordinal).ToList();
-            var removedSnapshotFiles = _snapshotFilesBefore.Except(snapshotFilesAfter, StringComparer.OrdinalIgnoreCase)
-                .OrderBy(f => f, StringComparer.Ordinal).ToList();
-            var snapshotFolderPolluted = addedSnapshotFiles.Count > 0 || removedSnapshotFiles.Count > 0;
+            // 実行中に増えたファイル（スナップショットフォルダ、ProjectSettings の AddressTeller のファイル、
+            // Library/AddressTeller）を消す。消したことは下の失敗メッセージに載せる（汚すテストが直されずに残らないよう、失敗にもする）。
+            // 実行前に無くなったファイルと、中身が変わったファイルは、復元せず報告するだけ。
+            var deletedFiles = new List<string>();
+            var notDeletedAdded = new List<string>();
+            var failedDeletes = new List<string>();
+            var removedFiles = new List<string>();
+            var modifiedFiles = new List<string>();
+            var scanIssues = new List<string>();
+            foreach (var root in _watchedRoots)
+                CleanupRoot(root, deletedFiles, notDeletedAdded, failedDeletes, removedFiles, modifiedFiles, scanIssues);
+            var filesCleaned = deletedFiles.Count > 0 || notDeletedAdded.Count > 0 || failedDeletes.Count > 0
+                || removedFiles.Count > 0 || modifiedFiles.Count > 0
+                || scanIssues.Count > 0; // 一覧を取れなかった場所があると、汚染の検出が不完全なので失敗にする。
 
-            if (addressablesPolluted || addressTellerSettingsPolluted || labelLedgerPolluted || snapshotFolderPolluted)
+            if (addressablesPolluted || addressTellerSettingsPolluted || labelLedgerPolluted || filesCleaned)
             {
                 var causes = new List<string>();
                 if (addressablesPolluted)
@@ -203,9 +388,9 @@ namespace AddressTeller.Editor.Tests
                     causes.Add("ProjectSettings/AddressTellerLabelLedger.json の内容");
                 }
 
-                if (snapshotFolderPolluted)
+                if (filesCleaned)
                 {
-                    causes.Add("本番のスナップショットフォルダ（" + _productionSnapshotFolder + "）のファイル");
+                    causes.Add("本番のスナップショットフォルダ（" + _productionSnapshotFolder + "）・ProjectSettings の AddressTeller のファイル・Library/AddressTeller のファイル");
                 }
 
                 var message = "EditMode テストが" + string.Join(" または ", causes) + "を変更した。" +
@@ -230,39 +415,27 @@ namespace AddressTeller.Editor.Tests
                         "テストクラスがないか確認せよ。";
                 }
 
-                if (snapshotFolderPolluted)
+                if (filesCleaned)
                 {
-                    message += $" スナップショットフォルダのファイルは復元しない（増えた {addedSnapshotFiles.Count} 件、減った {removedSnapshotFiles.Count} 件）。" +
-                        "AddressTellerSettings.SnapshotFolder を一時フォルダへ切り替えずに、スナップショットを書く操作を呼んでいる" +
+                    message += " AddressTellerSettings.SnapshotFolder を一時フォルダへ切り替えずにスナップショットを書く操作や、" +
+                        "結果ファイルの置き場（LastOperationResultFile.s_pathOverride）を切り替えずに実行する操作を呼んでいる" +
                         "テストクラスがないか確認せよ。";
-                    if (addedSnapshotFiles.Count > 0)
-                        message += " 増えたファイル: " + string.Join(", ", addedSnapshotFiles.Take(10)) + (addedSnapshotFiles.Count > 10 ? ", ..." : string.Empty) + "。";
-                    if (removedSnapshotFiles.Count > 0)
-                        message += " 減ったファイル: " + string.Join(", ", removedSnapshotFiles.Take(10)) + (removedSnapshotFiles.Count > 10 ? ", ..." : string.Empty) + "。";
                 }
+                if (deletedFiles.Count > 0)
+                    message += $" 実行中に増えた {deletedFiles.Count} 件のファイルを削除した: " + string.Join(", ", deletedFiles) + "。";
+                if (notDeletedAdded.Count > 0)
+                    message += $" 増えたが削除しなかった {notDeletedAdded.Count} 件（掃除の対象外、または実行前後の一覧を完全には取れなかった。手動で確認すること）: " + string.Join(", ", notDeletedAdded) + "。";
+                if (failedDeletes.Count > 0)
+                    message += $" 削除に失敗した {failedDeletes.Count} 件（手動で消すこと）: " + string.Join(", ", failedDeletes) + "。";
+                if (removedFiles.Count > 0)
+                    message += $" 実行前にあったが無くなったファイル {removedFiles.Count} 件（復元しない）: " + string.Join(", ", removedFiles) + "。";
+                if (modifiedFiles.Count > 0)
+                    message += $" 実行前からあったファイルのうち中身が変わったもの {modifiedFiles.Count} 件（消していない）: " + string.Join(", ", modifiedFiles) + "。";
+                if (scanIssues.Count > 0)
+                    message += " 一覧を完全に取れなかった場所（削除はしていない）: " + string.Join(", ", scanIssues) + "。";
 
                 Assert.Fail(message);
             }
-        }
-
-        /// <summary>
-        /// スナップショットフォルダ配下のファイルを、フォルダからの相対パスで列挙する。フォルダが無ければ空。
-        /// 列挙に失敗したときは警告を出して空として扱う（安全網が本体のテスト結果を壊さないため）。
-        /// </summary>
-        private static HashSet<string> ListSnapshotFolderFiles(string folder)
-        {
-            var files = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
-            try
-            {
-                if (!Directory.Exists(folder)) return files;
-                foreach (var file in Directory.GetFiles(folder, "*", SearchOption.AllDirectories))
-                    files.Add(file.Substring(folder.Length).TrimStart(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar).Replace('\\', '/'));
-            }
-            catch (Exception ex)
-            {
-                Debug.LogWarning($"[AddressTeller] スナップショットフォルダの一覧取得に失敗した ('{folder}'): {ex.Message}");
-            }
-            return files;
         }
 
         /// <summary>

@@ -43,7 +43,10 @@ namespace AddressTeller.Editor
         /// <summary>The Editor is importing assets (<c>EditorApplication.isUpdating</c>). Wait and retry.</summary>
         public const string Updating = "Updating";
 
-        /// <summary>No Addressables settings exist in the project. Ask a human to set it up.</summary>
+        /// <summary>
+        /// No Addressables settings exist in the project, or, for an operation that evaluates rules (preview or execution),
+        /// the settings have no writable group. Ask a human to set Addressables up or to create a writable group.
+        /// </summary>
         public const string AddressablesNotConfigured = "AddressablesNotConfigured";
 
         /// <summary>The AddressTeller settings file could not be loaded. Needs a human to repair it.</summary>
