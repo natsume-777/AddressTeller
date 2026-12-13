@@ -42,9 +42,9 @@ namespace AddressTeller.Editor.Tests
         private byte[] _labelLedgerBytesBefore;
         private string _labelLedgerTempOverridePath;
 
-        // 既定の保存先（プロジェクトルート直下の AddressTellerSnapshots/）のファイル一覧。テストが本番のスナップショットフォルダへ
+        // 本番の設定が指すスナップショットフォルダ（既定ではプロジェクトルート直下の AddressTellerSnapshots/）のファイル一覧。テストが本番のスナップショットフォルダへ
         // 書いていないことを、実行前後の差で確かめる（実行前から在るファイルは差に入らない。消しもしない）。
-        private string _defaultSnapshotFolder;
+        private string _productionSnapshotFolder;
         private HashSet<string> _snapshotFilesBefore;
 
         [OneTimeSetUp]
@@ -70,9 +70,18 @@ namespace AddressTeller.Editor.Tests
                 }
             }
 
-            _defaultSnapshotFolder = Path.GetFullPath(Path.Combine(
-                Path.GetDirectoryName(Application.dataPath), AddressTellerSettings.DefaultSnapshotFolder));
-            _snapshotFilesBefore = ListSnapshotFolderFiles(_defaultSnapshotFolder);
+            // 設定の読み替え（下の FilePathOverride）より前の、本番の設定が指す保存先を見る。設定が読めなければ既定の保存先へフォールバックする。
+            try
+            {
+                _productionSnapshotFolder = AddressTellerSettings.GetSnapshotFolderAbsolutePath();
+            }
+            catch (Exception ex)
+            {
+                Debug.LogWarning($"[AddressTeller] 本番のスナップショットフォルダを設定から求められなかったため、既定の保存先を監視する: {ex.Message}");
+                _productionSnapshotFolder = Path.GetFullPath(Path.Combine(
+                    Path.GetDirectoryName(Application.dataPath), AddressTellerSettings.DefaultSnapshotFolder));
+            }
+            _snapshotFilesBefore = ListSnapshotFolderFiles(_productionSnapshotFolder);
 
             // 本番の AddressTeller 設定ファイルをバイト列として退避する（不在なら null）。
             _addressTellerSettingsPath = AddressTellerSettingsAsset.AbsoluteFilePath;
@@ -170,7 +179,7 @@ namespace AddressTeller.Editor.Tests
             var addressablesPolluted = settingsPolluted || sortSettingsPolluted || groupsPolluted;
 
             // スナップショットフォルダは復元しない（実行前の一覧との差を報告するだけ。ファイルは消さない）。
-            var snapshotFilesAfter = ListSnapshotFolderFiles(_defaultSnapshotFolder);
+            var snapshotFilesAfter = ListSnapshotFolderFiles(_productionSnapshotFolder);
             var addedSnapshotFiles = snapshotFilesAfter.Except(_snapshotFilesBefore, StringComparer.OrdinalIgnoreCase)
                 .OrderBy(f => f, StringComparer.Ordinal).ToList();
             var removedSnapshotFiles = _snapshotFilesBefore.Except(snapshotFilesAfter, StringComparer.OrdinalIgnoreCase)
@@ -196,7 +205,7 @@ namespace AddressTeller.Editor.Tests
 
                 if (snapshotFolderPolluted)
                 {
-                    causes.Add("本番のスナップショットフォルダ（" + AddressTellerSettings.DefaultSnapshotFolder + "/）のファイル");
+                    causes.Add("本番のスナップショットフォルダ（" + _productionSnapshotFolder + "）のファイル");
                 }
 
                 var message = "EditMode テストが" + string.Join(" または ", causes) + "を変更した。" +

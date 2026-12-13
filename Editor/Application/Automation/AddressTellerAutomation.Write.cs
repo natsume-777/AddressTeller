@@ -368,7 +368,7 @@ namespace AddressTeller.Editor
         /// Addressables is neither changed nor saved (unsaved Addressables settings stay unsaved), so <see cref="AddressTellerOperationResult.PlannedChanges"/> and
         /// <see cref="AddressTellerOperationResult.AppliedChanges"/> stay empty, and no snapshot is taken first (the file is the snapshot):
         /// <c>PreExecutionSnapshotPath</c> stays empty. The plan covers the path and the file's content, so a file that changed after the preview
-        /// is a <c>PlanMismatch</c>. The deleted file is logged as a warning, and each run as one line. The same <c>PlanId</c>, saving and
+        /// is a <c>PlanMismatch</c>. The deleted file is logged as a warning, and each run as one line. The same <c>PlanId</c> and
         /// last-result file behavior as <see cref="ApplyAll"/> applies; its <c>WriteStarted</c> turns true just before the file is deleted.
         /// </para>
         /// <para>

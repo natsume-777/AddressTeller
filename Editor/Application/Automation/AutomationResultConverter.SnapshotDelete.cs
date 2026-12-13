@@ -10,6 +10,11 @@ namespace AddressTeller.Editor
             "The snapshot folder is inside Assets, so the .meta file is deleted with the snapshot file, and the AssetDatabase is not refreshed. "
             + "Call RefreshAssetDatabase so the Project window drops it.";
 
+        /// <summary>スナップショットのファイル本体は消えたが .meta の削除に失敗したとき、後始末を案内する注意。</summary>
+        internal const string DeleteMetaRemainsCaution =
+            "The snapshot file itself was deleted (it is listed in Snapshots), but its .meta file could not be deleted and remains. "
+            + "Delete the .meta file by hand, then call RefreshAssetDatabase so the Project window drops it.";
+
         /// <summary>
         /// スナップショット削除の Plan をプレビューの結果にする。消すファイルは Snapshots に載せる（読めなかったときも LoadError つきで載せる。
         /// 壊れたファイルも消せる）。ファイルが無ければ NoChanges（PlanId なし）。
@@ -75,6 +80,13 @@ namespace AddressTeller.Editor
                 case SnapshotDeleteOutcome.PlanNotReady:
                     return Fail(result, "The plan was stopped and cannot be executed.");
                 case SnapshotDeleteOutcome.WriteFailed:
+                    // 本体は消えて .meta だけ残った失敗では、消えた対象を載せ、後始末（残った .meta の削除と取り込みの更新）を案内する。
+                    if (executed.FileDeleted)
+                    {
+                        result.Snapshots.Add(ToDeleteTarget(plan, SnapshotKindOf(plan.Path, snapshotFolderAbsolute)));
+                        result.Summary.ItemCount = result.Snapshots.Count;
+                        result.Cautions.Add(DeleteMetaRemainsCaution);
+                    }
                     return Fail(result, executed.Error);
                 case SnapshotDeleteOutcome.NotFound:
                     result.Outcome = AddressTellerOutcomes.NoChanges;

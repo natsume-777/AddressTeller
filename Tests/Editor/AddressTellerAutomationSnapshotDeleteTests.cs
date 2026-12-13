@@ -391,7 +391,7 @@ namespace AddressTeller.Editor.Tests
             // Windows は区間の末尾のドット・空白を無視するので、"Auto." や "Auto " が Auto フォルダを指して保護をすり抜けうる。
             var auto = WriteSnapshot("Auto", "AddressTellerSnapshot_AutoDot.json");
 
-            foreach (var folderName in new[] { "Auto.", "Auto ", "Auto..", "Clear.", "Sub " })
+            foreach (var folderName in new[] { "Auto.", "Auto ", "Auto..", "Clear.", "Sub ", "Auto::$INDEX_ALLOCATION", "Auto:stream" })
             {
                 var viaTrailing = Path.Combine(SnapshotRoot, folderName, "AddressTellerSnapshot_AutoDot.json");
 
@@ -415,6 +415,11 @@ namespace AddressTeller.Editor.Tests
             Assert.IsFalse(AutomationPaths.TryResolveSnapshotPath(SnapshotRoot + "/Auto /" + file, SnapshotRoot, out _, out _));
             Assert.IsFalse(AutomationPaths.TryResolveSnapshotPath(SnapshotRoot + "\\Auto.\\" + file, SnapshotRoot, out _, out _));
 
+            Assert.IsFalse(AutomationPaths.TryResolveSnapshotPath(SnapshotRoot + "/Auto::$INDEX_ALLOCATION/" + file, SnapshotRoot, out _, out error));
+            StringAssert.Contains("contains ':'", error);
+            Assert.IsFalse(AutomationPaths.TryResolveSnapshotPath(SnapshotRoot + "/" + file + ":stream", SnapshotRoot, out _, out _));
+
+            // 先頭のドライブ指定の ":" は許す（SnapshotRoot が "C:\\..." のとき）。
             Assert.IsTrue(AutomationPaths.TryResolveSnapshotPath(Path.Combine(SnapshotRoot, "Auto", file), SnapshotRoot, out _, out _));
             Assert.IsTrue(AutomationPaths.TryResolveSnapshotPath(Path.Combine(SnapshotRoot, "a.b", file), SnapshotRoot, out _, out _));
             Assert.IsTrue(AutomationPaths.TryResolveSnapshotPath(Path.Combine(SnapshotRoot, ".", "x", "..", file), SnapshotRoot, out _, out _), "'.' と '..' は区間として別に扱う。");
@@ -606,6 +611,9 @@ namespace AddressTeller.Editor.Tests
                 Assert.AreEqual(AddressTellerOutcomes.Failed, result.Outcome);
                 Assert.IsFalse(File.Exists(path), "本体は消えた。");
                 Assert.IsTrue(File.Exists(path + ".meta"));
+                Assert.AreEqual(1, result.Snapshots.Count, "消えた対象は Snapshots に載せる。");
+                Assert.AreEqual(Path.GetFileName(path), result.Snapshots[0].FileName);
+                Assert.IsTrue(result.Cautions.Any(c => c.Contains(".meta") && c.Contains("RefreshAssetDatabase")), "残った .meta の後始末を案内する。");
                 // ファサードは GetFullPath で正規化したパス（Windows では区切りが "\\"）をログに出す。Application.dataPath 由来の "/" 区切りとは文字列が違う。
                 var fullPath = Path.GetFullPath(path);
                 Assert.AreEqual(1, warnings.Count(w => w.Contains("Deleted snapshot file") && w.Contains(fullPath)), "本体を消したことは、失敗でも Warning に残す。");
