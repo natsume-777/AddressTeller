@@ -47,7 +47,7 @@ rules.GroupDefault()
     .Address(ctx => ctx.FileNameWithoutExtension);
 ```
 
-- DefaultGroup は評価時に `AddressableAssetSettings.DefaultGroup` と同じ選び方で解決されるため、**DefaultGroup をリネームしても追従**します（グループ名をコードに書く必要がありません）。このためにグループを作ることはなく、書き込み可能なグループが無ければ `DefaultGroupUnavailable` として報告します。
+- DefaultGroup は評価時に `AddressableAssetSettings.DefaultGroup` から解決されるため、**DefaultGroup をリネームしても追従**します（グループ名をコードに書く必要がありません）。
 - `Group("実名")` と `GroupDefault()` が同一の実グループを指している場合も、通常のグループルールと同様に競合検出の対象になります。
 
 ## AnyGroup

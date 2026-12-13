@@ -52,7 +52,7 @@ All operations are static methods that return an `AddressTellerOperationResult`,
 | `Compiling` | The Editor is compiling scripts. | Wait, then retry. |
 | `Updating` | The Editor is importing assets (`isUpdating`). | Wait, then retry. |
 | `Reentrant` | An AddressTeller automation operation is already running. | Wait, then retry. |
-| `AddressablesNotConfigured` | The project has no Addressables settings. | Ask a human to set up Addressables. |
+| `AddressablesNotConfigured` | The project has no Addressables settings, or (for an operation that evaluates rules, preview or execution) the settings have no writable group: reading Addressables' default group would create one, and these operations never write on their own. | Ask a human to set up Addressables, or to create a writable group in the Addressables Groups window. |
 | `SettingsLoadFailed`, `LedgerLoadFailed` | AddressTeller's settings file or label ledger could not be loaded (`Message` says why). | A human repairs the file. Do not edit or delete it yourself. |
 | `RuleConfigureFailed` | A rule's `Configure()` threw, or the settings are inconsistent. | A human fixes the rule. |
 | `ValidationFailed` | `validateFirst` found a blocking problem. | Show the `Validate` result to a human. |

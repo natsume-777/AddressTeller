@@ -46,6 +46,7 @@ namespace AddressTeller.Editor.Tests
         {
             AddressTellerSettings.AutoCreateMissingGroups = _originalAutoCreateSetting;
 
+            // DefaultGroup の遅延作成（settings.DefaultGroup へのアクセス）や
             // EnsureGroup による新規作成で増えたグループも含めて破棄する。
             foreach (var group in _settings.groups.Where(g => g != null).ToList())
                 UnityEngine.Object.DestroyImmediate(group, true);

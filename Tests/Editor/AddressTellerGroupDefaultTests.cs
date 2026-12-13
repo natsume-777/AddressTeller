@@ -2,7 +2,6 @@ using NUnit.Framework;
 using System.Linq;
 using UnityEditor;
 using UnityEditor.AddressableAssets.Settings;
-using UnityEditor.AddressableAssets.Settings.GroupSchemas;
 using UnityEngine;
 
 namespace AddressTeller.Editor.Tests
@@ -56,9 +55,6 @@ namespace AddressTeller.Editor.Tests
         public void SetUp()
         {
             _settings = AddressTellerTestSettingsFactory.CreateInMemory(FakeConfigFolder, "AddressTellerGroupDefaultTestSettings");
-            // DefaultGroup は自動作成に頼らず、書き込み可能なグループを明示的に用意する
-            // （AddressTeller は DefaultGroup の getter を呼ばず、書き込み可能なグループが無ければ未解決として扱う）。
-            _settings.CreateGroup("Default Local Group", true, false, false, null, typeof(BundledAssetGroupSchema));
 
             if (AssetDatabase.IsValidFolder(TestRootFolder))
                 AssetDatabase.DeleteAsset(TestRootFolder);
@@ -239,11 +235,11 @@ namespace AddressTeller.Editor.Tests
 
         // --- DefaultGroupUnavailable ---
         //
-        // 書き込み可能なグループが 1 つも無いと DefaultGroup を解決できず、
-        // RuleEvaluationPipeline.BuildSetup の defaultGroupUnavailable=true 経路になる（まれな構成）。
-        // ここでは、その分岐が発生した場合に AddressTellerApplier.Validate がセンチネルを検出して
-        // DefaultGroupUnavailable を返すことを、エントリのグループ名がセンチネルのまま渡るケースとして
-        // 直接検証する。グループ 0 個の構成そのものは PlanWritesNothingTests が扱う。
+        // AddressableAssetSettings.DefaultGroup は通常 null を返さず、未設定時は自動でグループを
+        // 作成するため、RuleEvaluationPipeline.BuildSetup の defaultGroupUnavailable=true 経路は
+        // 実運用では発生しにくい防御的分岐になる。ここでは、その分岐が発生した場合に
+        // AddressTellerApplier.Validate がセンチネルを検出して DefaultGroupUnavailable を返す
+        // ことを、エントリのグループ名がセンチネルのまま渡るケースとして直接検証する。
 
         [Test]
         public void Validate_GroupNameIsSentinel_ReturnsDefaultGroupUnavailable_NotOk()

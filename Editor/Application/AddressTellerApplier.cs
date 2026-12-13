@@ -81,19 +81,12 @@ namespace AddressTeller.Editor
         /// それ以外の Status（Skipped/LabelsOnly/ConflictingAddress/InvalidAddress/DefaultGroupUnavailable/
         /// GroupNotFound/BlockedByRuleError）では <paramref name="winner"/> は既定値（<c>default(AddressCandidate)</c>）のまま。
         /// </summary>
-        /// <param name="canCreateGroups">
-        /// false のとき、<paramref name="autoCreateMissingGroups"/> が true でもグループを作れない（コピー元になる書き込み可能な
-        /// グループが無い）。未存在グループは <see cref="ValidationStatus.GroupWillBeCreated"/> ではなく、Apply の
-        /// <see cref="AddressTellerGroupFactory.EnsureGroup"/> が失敗したときと同じ <see cref="ValidationStatus.GroupCreationFailed"/> として返す
-        /// （dry-run が「作成される」と予告して、実行が失敗する食い違いを避ける。<see cref="EvaluationSetup.CanCreateGroups"/>）。
-        /// </param>
         internal static ValidationResult Validate(
             AssetContext context,
             AddressResolution resolution,
             IEnumerable<string> existingGroupNames,
             bool autoCreateMissingGroups,
-            out AddressCandidate winner,
-            bool canCreateGroups = true)
+            out AddressCandidate winner)
         {
             winner = default;
 
@@ -124,7 +117,7 @@ namespace AddressTeller.Editor
             }
 
             winner = selection.Winner;
-            return ValidateWinningCandidate(context, winner, existingGroupNames, autoCreateMissingGroups, canCreateGroups);
+            return ValidateWinningCandidate(context, winner, existingGroupNames, autoCreateMissingGroups);
         }
 
         /// <summary>
@@ -166,8 +159,7 @@ namespace AddressTeller.Editor
             AssetContext context,
             AddressCandidate candidate,
             IEnumerable<string> existingGroupNames,
-            bool autoCreateMissingGroups,
-            bool canCreateGroups)
+            bool autoCreateMissingGroups)
         {
             if (string.IsNullOrEmpty(candidate.Address))
             {
@@ -190,15 +182,6 @@ namespace AddressTeller.Editor
 
             if (!existingGroupNames.Contains(candidate.GroupName))
             {
-                if (autoCreateMissingGroups && !canCreateGroups)
-                {
-                    // Apply では EnsureGroup が同じ理由で失敗して GroupCreationFailed になる（文言も同じ）。
-                    return new ValidationResult(
-                        context,
-                        ValidationStatus.GroupCreationFailed,
-                        $"Failed to auto-create group '{candidate.GroupName}' for '{context.Path}': {AddressTellerGroupFactory.NoSourceGroupReason}");
-                }
-
                 if (autoCreateMissingGroups)
                 {
                     return new ValidationResult(
@@ -430,10 +413,6 @@ namespace AddressTeller.Editor
         /// このランで stale クリーンアップを止める場合に true（<see cref="EvaluationSetup.SuspendsStaleCleanup"/>。
         /// Configure() の失敗、または宣言フォルダの欠落があるとき）。true の場合、stale クリーンアップ（Remove の予測）を行わない。
         /// </param>
-        /// <param name="canCreateGroups">
-        /// <see cref="EvaluationSetup.CanCreateGroups"/>。false のとき、未存在グループは作成されず
-        /// <see cref="ValidationStatus.GroupCreationFailed"/> として予測する（Apply の結果と合わせる）。
-        /// </param>
         public static ApplyPrediction Predict(
             AssetContext context,
             AddressResolution resolution,
@@ -441,10 +420,9 @@ namespace AddressTeller.Editor
             HashSet<string> existingGroupNames,
             HashSet<string> ownedGroups,
             bool autoCreateMissingGroups = false,
-            bool suspendStaleCleanup = false,
-            bool canCreateGroups = true)
+            bool suspendStaleCleanup = false)
         {
-            var result = Validate(context, resolution, existingGroupNames, autoCreateMissingGroups, out var candidate, canCreateGroups);
+            var result = Validate(context, resolution, existingGroupNames, autoCreateMissingGroups, out var candidate);
 
             // Apply 側の CanRemoveLabels と同じ条件（ラベルの除去・除去通知を止める）。
             var allowLabelRemoval = !suspendStaleCleanup && resolution.Errors.Count == 0;

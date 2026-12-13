@@ -1,44 +1,29 @@
 using NUnit.Framework;
 using System;
 using System.Collections.Generic;
+using System.IO;
 using System.Linq;
-using System.Text.RegularExpressions;
 using UnityEditor;
 using UnityEditor.AddressableAssets.Settings;
 using UnityEditor.AddressableAssets.Settings.GroupSchemas;
 using UnityEngine;
-using UnityEngine.TestTools;
 
 namespace AddressTeller.Editor.Tests
 {
     /// <summary>
-    /// 「何も書かない」はずの Plan 系が、Addressables の設定を変えないことの確認。特に GroupDefault() を使うルールがあるとき、
-    /// <c>AddressableAssetSettings.DefaultGroup</c> の getter（グループの自動作成と m_DefaultGroup の書き換えを伴う）を
-    /// 呼ばず、<see cref="DefaultGroupResolver"/> で副作用なしに解決することを、グループ構成の 3 状態
-    /// （書き込み可能なグループが無い／参照先が無い／参照先が ReadOnly）で確かめる。
+    /// 自動化 API の、ルールを評価する操作（プレビュー・読み取り・実行）が、書き込み可能なグループの無いプロジェクトで何も書かないことの確認。
+    /// <c>AddressableAssetSettings.DefaultGroup</c> の getter は書き込み可能なグループが 0 個のときにグループを作って保存するので、
+    /// ファサードは評価の前に <see cref="DefaultGroupResolver"/> で調べて <c>AddressablesNotConfigured</c> で断る。
+    /// あわせて、その事前検査が使う <see cref="DefaultGroupResolver.Resolve"/> が getter と同じ選び方であることを確かめる。
     /// </summary>
     public class PlanWritesNothingTests : AddressTellerOperationDialogFixture
     {
-        private static readonly Regex DefaultGroupUnavailableWarning =
-            new Regex(@"The default group could not be resolved because there is no writable Addressables group");
-
         /// <summary>StubFolder 配下のアセットに GroupDefault() でアドレスを付与するルール。</summary>
         private sealed class GroupDefaultRule : AddressRuleBase
         {
             public override void Configure(IAddressRuleBuilder rules)
             {
                 rules.GroupDefault()
-                    .Where(ctx => ctx.Path.StartsWith(StubFolder + "/", StringComparison.Ordinal))
-                    .Address(ctx => ctx.FileNameWithoutExtension);
-            }
-        }
-
-        /// <summary>StubFolder 配下のアセットに、存在しないグループ "New" でアドレスを付与するルール。</summary>
-        private sealed class NewGroupRule : AddressRuleBase
-        {
-            public override void Configure(IAddressRuleBuilder rules)
-            {
-                rules.Group("New")
                     .Where(ctx => ctx.Path.StartsWith(StubFolder + "/", StringComparison.Ordinal))
                     .Address(ctx => ctx.FileNameWithoutExtension);
             }
@@ -57,20 +42,55 @@ namespace AddressTeller.Editor.Tests
 
         // 基底クラスが SetUp で作る 2 グループは、グループ 0 個の状態を作るために設定から外して退避する（TearDown で破棄する）。
         private readonly List<AddressableAssetGroup> _detachedGroups = new();
-        private bool _originalAutoCreate;
+
+        private Func<bool> _originalIsPlaying;
+        private Func<bool> _originalIsCompiling;
+        private Func<bool> _originalIsUpdating;
+        private Func<AddressableAssetSettings> _originalGetSettings;
+        private Func<IReadOnlyList<AddressRuleBase>> _originalCollectEnabled;
+        private Func<IReadOnlyList<AddressRuleBase>> _originalCollectAll;
+        private string _originalResultFileOverride;
+        private string _resultFilePath;
 
         protected override void OnSetUp()
         {
-            _originalAutoCreate = AddressTellerSettings.AutoCreateMissingGroups;
             _detachedGroups.Clear();
             _detachedGroups.AddRange(Settings.groups.Where(g => g != null));
             Settings.groups.Clear();
+
+            _originalIsPlaying = AutomationGuard.s_isPlaying;
+            _originalIsCompiling = AutomationGuard.s_isCompiling;
+            _originalIsUpdating = AutomationGuard.s_isUpdating;
+            _originalGetSettings = AutomationGuard.s_getAddressableSettings;
+            _originalCollectEnabled = AutomationGuard.s_collectEnabledRules;
+            _originalCollectAll = AutomationGuard.s_collectAllRules;
+            _originalResultFileOverride = LastOperationResultFile.s_pathOverride;
+            _resultFilePath = Path.Combine(Path.GetTempPath(), $"PlanWritesNothingTests_{Guid.NewGuid():N}.json");
+
+            // Editor の実際の状態に左右されないよう、状態・設定・ルール・結果ファイルの置き場を差し替える。
+            AutomationGuard.s_isPlaying = () => false;
+            AutomationGuard.s_isCompiling = () => false;
+            AutomationGuard.s_isUpdating = () => false;
+            AutomationGuard.s_getAddressableSettings = () => Settings;
+            AutomationGuard.s_collectEnabledRules = Rules;
+            AutomationGuard.s_collectAllRules = Rules;
+            LastOperationResultFile.s_pathOverride = _resultFilePath;
+            AutomationPlanMemory.Clear();
         }
 
         [TearDown]
         public void TearDownDetachedGroups()
         {
-            AddressTellerSettings.AutoCreateMissingGroups = _originalAutoCreate;
+            AutomationGuard.s_isPlaying = _originalIsPlaying;
+            AutomationGuard.s_isCompiling = _originalIsCompiling;
+            AutomationGuard.s_isUpdating = _originalIsUpdating;
+            AutomationGuard.s_getAddressableSettings = _originalGetSettings;
+            AutomationGuard.s_collectEnabledRules = _originalCollectEnabled;
+            AutomationGuard.s_collectAllRules = _originalCollectAll;
+            LastOperationResultFile.s_pathOverride = _originalResultFileOverride;
+            AutomationPlanMemory.Clear();
+            if (_resultFilePath != null && File.Exists(_resultFilePath)) File.Delete(_resultFilePath);
+
             foreach (var group in _detachedGroups)
                 UnityEngine.Object.DestroyImmediate(group, true);
             _detachedGroups.Clear();
@@ -141,90 +161,80 @@ namespace AddressTeller.Editor.Tests
             Assert.AreEqual(before.Entries, after.Entries, "エントリが変わった。");
         }
 
-        /// <summary>Undo の Plan が差分あり（BuildSetup まで進む）になるよう、現在に無いエントリを持つ Auto スナップショットを置く。</summary>
-        private void WriteAutoSnapshotWithEntryNotInSettings()
+        private static IReadOnlyList<AddressRuleBase> Rules() => new AddressRuleBase[] { new GroupDefaultRule() };
+
+        /// <summary>ルールを評価する操作を、プレビューと実行の両方の呼び出しで 1 回ずつ呼ぶ（名前と結果の組）。</summary>
+        private static List<(string name, AddressTellerOperationResult result)> CallEveryRuleEvaluatingOperation(string assetPath)
         {
-            var snapshot = Capture();
-            snapshot.Entries.Add(SnapEntry(FakeGuid(1), "Gone", "SomeOtherGroup"));
-            WriteAutoSnapshotFile(snapshot);
+            const string anyPlanId = "00000000000000000000000000000000";
+            return new List<(string, AddressTellerOperationResult)>
+            {
+                ("Validate", AddressTellerAutomation.Validate()),
+                ("ListUnmatchedAssets", AddressTellerAutomation.ListUnmatchedAssets()),
+                ("PreviewAssets", AddressTellerAutomation.PreviewAssets(new[] { assetPath })),
+                ("PreviewGroup", AddressTellerAutomation.PreviewGroup("AnyGroup")),
+                ("PreviewRule", AddressTellerAutomation.PreviewRule(typeof(GroupDefaultRule).FullName)),
+                ("Explain", AddressTellerAutomation.Explain(new[] { assetPath })),
+                ("ApplyAll (preview)", AddressTellerAutomation.ApplyAll()),
+                ("ApplyAll (execution)", AddressTellerAutomation.ApplyAll(anyPlanId)),
+                ("UndoLastApply (preview)", AddressTellerAutomation.UndoLastApply()),
+                ("UndoLastApply (execution)", AddressTellerAutomation.UndoLastApply(anyPlanId)),
+                ("ClearAll Managed (preview)", AddressTellerAutomation.ClearAll()),
+                ("ClearAll Managed (execution)", AddressTellerAutomation.ClearAll(anyPlanId)),
+            };
         }
 
-        private static AddressRuleBase[] Rules() => new AddressRuleBase[] { new GroupDefaultRule() };
-
-        /// <summary>3 つの Plan（Apply All / Undo Last Apply / Clear All Managed）を作る。</summary>
-        private (ApplyAllPlan apply, UndoLastApplyPlan undo, ClearAllPlan clear) PlanAll(string assetPath)
+        private void AssertAllRefusedAndNothingWritten(string assetPath)
         {
-            var apply = ApplyAllOperation.Plan(Settings, new[] { assetPath }, Rules(), validateFirst: false);
-            var undo = UndoLastApplyOperation.Plan(Settings, Rules());
-            var clear = ClearAllOperation.Plan(Settings, ClearScope.Managed, Rules());
-            return (apply, undo, clear);
+            var before = Record();
+
+            var results = CallEveryRuleEvaluatingOperation(assetPath);
+
+            foreach (var (name, result) in results)
+            {
+                Assert.AreEqual(AddressTellerOutcomes.Refused, result.Outcome, $"{name}: {result.Message}");
+                Assert.AreEqual(AddressTellerRefusalReasons.AddressablesNotConfigured, result.RefusalReason, name);
+                StringAssert.Contains("writable group", result.Message, name);
+                Assert.IsFalse(result.WriteStarted, name);
+            }
+            AssertUnchanged(before);
+            Assert.IsFalse(File.Exists(_resultFilePath), "操作に入っていない呼び出しは、結果ファイルを書かない。");
         }
 
         // ---------------------------------------------------------------------------------
-        // Plan: グループ構成 3 状態
+        // ファサード: 書き込み可能なグループが無ければ、評価の前に断る
         // ---------------------------------------------------------------------------------
 
         [Test]
-        public void Plans_WithNoGroups_WriteNothing_AndReportDefaultGroupUnavailable()
+        public void RuleEvaluatingOperations_WithNoGroups_AreRefused_AndWriteNothing()
         {
             var path = CreatePrefab("Stub.prefab");
-            WriteAutoSnapshotWithEntryNotInSettings();
-            var before = Record();
-            Assert.AreEqual(0, before.GroupCount, "前提: グループが 1 つも無い。");
+            Assert.AreEqual(0, Record().GroupCount, "前提: グループが 1 つも無い。");
 
-            // 3 つの Plan が BuildSetup を 1 回ずつ通り、そのたびに警告が出る。
-            LogAssert.Expect(LogType.Warning, DefaultGroupUnavailableWarning);
-            LogAssert.Expect(LogType.Warning, DefaultGroupUnavailableWarning);
-            LogAssert.Expect(LogType.Warning, DefaultGroupUnavailableWarning);
-            var (apply, undo, clear) = PlanAll(path);
-
-            AssertUnchanged(before);
-            Assert.IsTrue(apply.DryRun.Issues.Any(i => i.Status == ValidationStatus.DefaultGroupUnavailable),
-                "GroupDefault() が解決できないことが、アセット単位の問題として報告される。");
-            Assert.AreEqual(UndoLastApplyPlanState.Ready, undo.State, "前提: Undo の Plan は BuildSetup まで進んでいる。");
-            Assert.AreEqual(ClearAllPlanState.Ready, clear.State);
-            Assert.IsEmpty(clear.OwnedGroups, "解決できない GroupDefault() は所有グループに含めない。");
-            LogAssert.NoUnexpectedReceived();
+            AssertAllRefusedAndNothingWritten(path);
         }
 
         [Test]
-        public void Plans_WhenTheDefaultGroupReferenceIsDangling_WriteNothing_AndPredictTheFirstWritableGroup()
+        public void RuleEvaluatingOperations_WithOnlyReadOnlyGroups_AreRefused_AndWriteNothing()
         {
             var path = CreatePrefab("Stub.prefab");
-            AddGroup("G1");
-            AddGroup("G2");
-            SetDefaultGroupReference("ffffffffffffffffffffffffffffffff");
-            WriteAutoSnapshotWithEntryNotInSettings();
-            var before = Record();
+            AddGroup("R", readOnly: true);
+            Assert.IsFalse(Settings.groups.Any(g => g != null && g.CanBeSetAsDefault()), "前提: 書き込み可能なグループが無い。");
 
-            var expected = FirstWritableGroupName();
-
-            var (apply, undo, clear) = PlanAll(path);
-
-            AssertUnchanged(before);
-            Assert.AreEqual(expected, apply.DryRun.After.Entries.Single(e => e.Guid == GuidOf(path)).GroupName);
-            Assert.AreEqual(UndoLastApplyPlanState.Ready, undo.State);
-            CollectionAssert.AreEquivalent(new[] { expected }, clear.OwnedGroups);
-            LogAssert.NoUnexpectedReceived();
+            AssertAllRefusedAndNothingWritten(path);
         }
 
         [Test]
-        public void Plans_WhenTheDefaultGroupReferenceIsReadOnly_WriteNothing_AndPredictTheFirstWritableGroup()
+        public void RuleEvaluatingOperations_WithAWritableGroup_AreNotRefusedForTheGroup()
         {
             var path = CreatePrefab("Stub.prefab");
-            var readOnlyGroup = AddGroup("R", readOnly: true);
             AddGroup("G1");
-            SetDefaultGroupReference(readOnlyGroup.Guid);
-            WriteAutoSnapshotWithEntryNotInSettings();
-            var before = Record();
 
-            var (apply, undo, clear) = PlanAll(path);
+            var validate = AddressTellerAutomation.Validate();
+            var preview = AddressTellerAutomation.PreviewAssets(new[] { path });
 
-            AssertUnchanged(before);
-            Assert.AreEqual("G1", apply.DryRun.After.Entries.Single(e => e.Guid == GuidOf(path)).GroupName);
-            Assert.AreEqual(UndoLastApplyPlanState.Ready, undo.State);
-            CollectionAssert.AreEquivalent(new[] { "G1" }, clear.OwnedGroups);
-            LogAssert.NoUnexpectedReceived();
+            Assert.AreEqual(AddressTellerOutcomes.Executed, validate.Outcome, validate.Message);
+            Assert.AreEqual(AddressTellerOutcomes.Executed, preview.Outcome, preview.Message);
         }
 
         // ---------------------------------------------------------------------------------
@@ -305,40 +315,6 @@ namespace AddressTeller.Editor.Tests
 
             Assert.IsNull(resolved);
             Assert.AreEqual(1, Settings.groups.Count);
-        }
-
-        // ---------------------------------------------------------------------------------
-        // Execute 側: グループ 0 個でもグループを作らない
-        // ---------------------------------------------------------------------------------
-
-        [Test]
-        public void ApplyAll_WithNoGroups_ReportsDefaultGroupUnavailable_AndWritesNothing()
-        {
-            var path = CreatePrefab("Stub.prefab");
-            LogAssert.Expect(LogType.Warning, DefaultGroupUnavailableWarning);
-
-            var issues = AddressTellerService.ApplyAll(new[] { path }, Settings, NullProgressReporter.Instance, Rules());
-
-            Assert.IsTrue(issues.Any(i => i.Status == ValidationStatus.DefaultGroupUnavailable));
-            Assert.IsNull(Settings.FindAssetEntry(GuidOf(path)), "解決できなければエントリを書かない。");
-            Assert.AreEqual(0, Settings.groups.Count, "Default Local Group を自動で作らない。");
-            LogAssert.NoUnexpectedReceived();
-        }
-
-        [Test]
-        public void ApplyAll_AutoCreateOn_WithNoGroups_ReportsGroupCreationFailed_WithoutCreatingAnyGroup()
-        {
-            var path = CreatePrefab("Stub.prefab");
-            AddressTellerSettings.AutoCreateMissingGroups = true;
-            // コピー元にする書き込み可能なグループが無いので、EnsureGroup が警告して失敗する。
-            LogAssert.Expect(LogType.Warning, new Regex("Cannot auto-create group 'New'"));
-
-            var issues = AddressTellerService.ApplyAll(new[] { path }, Settings, NullProgressReporter.Instance, new AddressRuleBase[] { new NewGroupRule() });
-
-            Assert.IsTrue(issues.Any(i => i.Status == ValidationStatus.GroupCreationFailed));
-            Assert.IsNull(Settings.FindAssetEntry(GuidOf(path)));
-            Assert.AreEqual(0, Settings.groups.Count, "グループを作らない。");
-            LogAssert.NoUnexpectedReceived();
         }
     }
 }

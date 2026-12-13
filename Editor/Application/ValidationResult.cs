@@ -42,10 +42,8 @@ namespace AddressTeller.Editor
         /// <summary>AutoCreateMissingGroups is enabled, but automatic group creation failed.</summary>
         GroupCreationFailed = 8,
         /// <summary>
-        /// A rule using GroupDefault() exists, but the default group could not be resolved. It is resolved
-        /// at evaluation time with the same selection as AddressableAssetSettings.DefaultGroup, but no group
-        /// is created, so this happens when there is no writable group (none at all, or every group is
-        /// read-only). Create a writable group to fix it. Writes for assets affected by that rule are skipped.
+        /// A rule using GroupDefault() exists, but AddressableAssetSettings.DefaultGroup could not be
+        /// obtained. Writes for assets affected by that rule are skipped.
         /// </summary>
         DefaultGroupUnavailable = 9,
         /// <summary>

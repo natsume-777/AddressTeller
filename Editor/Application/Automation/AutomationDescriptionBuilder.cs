@@ -106,7 +106,8 @@ namespace AddressTeller.Editor
             yield return Entry(AddressTellerRefusalReasons.Updating,
                 "The Editor is importing assets (isUpdating).", "Wait for the import to finish, then retry.");
             yield return Entry(AddressTellerRefusalReasons.AddressablesNotConfigured,
-                "No Addressables settings exist in the project.", "Ask a human to set up Addressables.");
+                "No Addressables settings exist in the project, or, for an operation that evaluates rules, the settings have no writable group (evaluating rules could make Addressables create one).",
+                "Ask a human to set up Addressables, or to create a writable group in the Addressables Groups window.");
             yield return Entry(AddressTellerRefusalReasons.SettingsLoadFailed,
                 "The AddressTeller settings file could not be loaded.",
                 "Needs a human to repair the file (Message says why). Do not edit or delete it yourself.");

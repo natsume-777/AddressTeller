@@ -302,10 +302,7 @@ namespace AddressTeller.Editor.Tests
                 "Assets/AddressableAssetsData", nameof(CollectManagedGroups_GroupDefaultSentinel_ResolvedToActualDefaultGroupName));
             try
             {
-                // DefaultGroup は自動作成に頼らず、書き込み可能なグループを明示的に用意する。
-                var defaultGroupName = settings.CreateGroup(
-                    "Default Local Group", true, false, false, null,
-                    typeof(UnityEditor.AddressableAssets.Settings.GroupSchemas.BundledAssetGroupSchema)).Name;
+                var defaultGroupName = settings.DefaultGroup.Name;
                 var rules = new AddressRuleBase[] { new DefaultGroupAndNamedGroupRule() };
                 var cache = AddressTellerProjectSettings.BuildRuleOverviewCache(rules);
 
@@ -315,7 +312,7 @@ namespace AddressTeller.Editor.Tests
             }
             finally
             {
-                // 作成した既定グループも合わせて破棄する。
+                // settings.DefaultGroup へのアクセスで自動作成された既定グループも合わせて破棄する。
                 // System と UnityEngine を両方 using しているため Object は裸で書かず明示的に修飾する。
                 foreach (var group in settings.groups.Where(g => g != null).ToList())
                     UnityEngine.Object.DestroyImmediate(group, true);

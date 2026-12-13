@@ -34,6 +34,10 @@
   `SchemaVersion` 1）を返し、例外は投げない。前提を満たさなければ `RefusalReason`（拒否の理由）つきの `Refused`（拒否）、
   想定外の例外は `Failed`（失敗）になる。メソッドはメインスレッドで呼び、結果を返す操作は（`RefreshAssetDatabase` を除く）省略可能な `detailLimit` で
   結果の詳細配列を切り詰められる（件数は常に全件の数で、切ったときは `Truncated` が示す）。
+  - ルールを評価する操作（下の読み取り操作のうち評価するもの、`ApplyAll`、`UndoLastApply`、スコープ `Managed` の
+    `ClearAll`）は、Addressables の設定に書き込み可能なグループが 1 つも無いプロジェクトでは、プレビューでも実行でも
+    `AddressablesNotConfigured` で `Refused` になる。`AddressableAssetSettings.DefaultGroup` を読むと Addressables が
+    グループを作ってしまい、プレビューや読み取りは書き込んではならないため。メニュー・CLI・`AddressTellerService` は影響を受けない。
   - 何も書かない読み取り操作: `Validate`（`Details.CheckExitCode` は、同じ状態で `CheckCLI` が返す終了コード）、
     `ListUnmatchedAssets`、`PreviewAssets`、`PreviewGroup`、`PreviewRule`、`Explain`、`ListSnapshots`、
     `CompareSnapshots`、`CompareSnapshotWithCurrent`。
@@ -60,25 +64,6 @@
 
 ### Changed
 
-- **BREAKING**: Addressables に書き込み可能なグループが無いとき（たとえば読み取り専用のグループしかないとき）、
-  AddressTeller は「Default Local Group」を作らなくなった。`GroupDefault()` は、`AddressableAssetSettings.DefaultGroup`
-  と同じ選び方で、その副作用なしに解決される。そのプロパティを読むと、書き込み可能なグループが無ければグループが作られ、
-  しかも `GroupDefault()` のルールを評価するたび（`Validate`・`CheckCLI`・プレビューを含む）と Project Settings ページが読んでいたため、
-  dry-run がプロジェクトに書き込むことがあった。この状態では、`GroupDefault()` のルールにマッチしたアセットは
-  `ValidationStatus.DefaultGroupUnavailable`（`IsOk=false`）と報告され、何も書き込まれない。この状態で `GroupDefault()` の
-  ルールがアセットにマッチするプロジェクトでは、`CheckCLI` の終了コードが 0 または 1 ではなく 2 に、`ApplyAllCLI` / `ApplyWithValidateCLI` の
-  終了コードが 0 ではなく 2 になる。`DefaultGroupUnavailable` はブロッキングなので、Validate つきの Apply（メニューと CLI）と、
-  `validateFirst` が true（既定）の `AddressTellerAutomation.ApplyAll` は、該当アセットだけでなく実行全体を止める。書き込み可能なグループが 1 つでもあるプロジェクトには影響しない。該当したら、
-  Addressables Groups ウィンドウで書き込み可能なグループを作る。
-- **BREAKING**: `AutoCreateMissingGroups` が ON で、コピー元にできる書き込み可能なグループが無いとき（上と同じ状態）、
-  Apply は存在しないグループを作れなくなった。該当アセットに `ValidationStatus.GroupCreationFailed` を報告し、何も書き込まない。
-  従来は、先に「Default Local Group」を作ってコピー元にしていた。dry-run も同じ結果を返すようになった。`Validate`、
-  メニューのプレビュー、Explain、`CheckCLI` が、`GroupWillBeCreated`（`IsOk=true`、通知）ではなく
-  `GroupCreationFailed`（`IsOk=false`）を報告する。この状態で、存在しないグループを指すルールがアセットにマッチするプロジェクトでは、
-  `CheckCLI` の終了コードが 1 ではなく 2 に、`ApplyAllCLI` / `ApplyWithValidateCLI` の終了コードが 0 ではなく 2 になる。
-  `GroupCreationFailed` はブロッキングなので、Validate つきの Apply（メニューと CLI）と、`validateFirst` が true（既定）の
-  `AddressTellerAutomation.ApplyAll` は、該当アセットだけでなく実行全体を止める。
-  グループは手で作るか、コピー元にできる書き込み可能なグループを作る。
 - `Undo Last Apply` は、誰が取ったものでも `SnapshotFolder/Auto/` の最新のスナップショットに戻す。
   `AddressTellerAutomation.ApplyAll` の実行は同じフォルダに保存するので、その後にメニューから `Undo Last Apply` を
   実行すると、戻る先はその実行の前の状態までになる。API のスナップショットも、メニューのものと同じように

@@ -207,6 +207,19 @@ namespace AddressTeller.Editor
                             "AddressableAssetSettings not found. Ask a human to set up Addressables for this project.");
                 }
 
+                // ルールを評価する操作は、書き込み可能なグループが 1 つも無いプロジェクトでは、プレビューでも実行でも断る。
+                // 評価の途中で AddressableAssetSettings.DefaultGroup の getter が走ると、グループが 0 個のとき Default Local Group を
+                // 作って保存してしまい、書かないはずのプレビューや読み取りが書くことになる。getter を避けるのではなく、
+                // その状態に入らない。Run は 2 段階操作のプレビューと実行のどちらの呼び出しでも通るので、実行時にも再判定される。
+                // 残る穴: m_DefaultGroup の参照先が無い、または ReadOnly のとき、getter は m_DefaultGroup を書き換えうる（ここでは防げない）。
+                if (refusal == null && settings != null && (requirements & AutomationRequirements.EvaluatesRules) != 0
+                    && DefaultGroupResolver.Resolve(settings) == null)
+                {
+                    refusal = AutomationResultConverter.Refused(operation, AddressTellerRefusalReasons.AddressablesNotConfigured,
+                        "The Addressables settings have no writable group, and evaluating rules could make Addressables create one. "
+                        + "Ask a human to create a writable group in the Addressables Groups window.");
+                }
+
                 if (refusal != null)
                 {
                     refusal.StartedAtUtc = startedAt;

@@ -40,11 +40,8 @@ namespace AddressTeller
 
         /// <summary>
         /// Assigns an address/label to the Addressables DefaultGroup. The group name is resolved from
-        /// <c>AddressableAssetSettings.DefaultGroup</c> at evaluation time (with the same selection as that
-        /// property), so renaming the DefaultGroup is followed automatically. No group is created for this:
-        /// if there is no writable group (none at all, or every group is read-only), affected assets are
-        /// reported as <c>ValidationStatus.DefaultGroupUnavailable</c> and nothing is written; create at least
-        /// one writable group to resolve it. Where / Address / Label can be chained the same way as
+        /// <c>AddressableAssetSettings.DefaultGroup</c> at evaluation time, so renaming the DefaultGroup
+        /// is followed automatically. Where / Address / Label can be chained the same way as
         /// <see cref="Group(string)"/>.
         /// </summary>
         IAddressRuleGroupBuilder GroupDefault();

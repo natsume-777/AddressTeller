@@ -54,7 +54,7 @@ AddressTeller は、Unity Editor の中で動くコード（AI エージェン�
 | `Compiling` | Editor がスクリプトをコンパイル中です。 | 待って再試行します。 |
 | `Updating` | Editor がアセットをインポート中です（`isUpdating`）。 | 待って再試行します。 |
 | `Reentrant` | AddressTeller の自動化操作がすでに実行中です。 | 待って再試行します。 |
-| `AddressablesNotConfigured` | プロジェクトに Addressables の設定がありません。 | 人間に Addressables の設定を頼みます。 |
+| `AddressablesNotConfigured` | プロジェクトに Addressables の設定がありません。または、ルールを評価する操作（プレビューでも実行でも）で、設定に書き込み可能なグループが 1 つもありません（Addressables のデフォルトグループを読むとグループが作られてしまい、これらの操作は自分からは書き込まないため）。 | 人間に Addressables の設定、または Addressables Groups ウィンドウでの書き込み可能なグループの作成を頼みます。 |
 | `SettingsLoadFailed`、`LedgerLoadFailed` | AddressTeller の設定ファイルまたはラベル台帳を読み込めませんでした（理由は `Message`）。 | 人間がファイルを直します。自分で編集・削除しないでください。 |
 | `RuleConfigureFailed` | ルールの `Configure()` が例外を投げた、または設定が矛盾しています。 | 人間がルールを直します。 |
 | `ValidationFailed` | `validateFirst` が、止めるべき問題を見つけました。 | `Validate` の結果を人間に見せます。 |

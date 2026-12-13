@@ -615,22 +615,43 @@ namespace AddressTeller.Editor.Tests
         }
 
         // ---------------------------------------------------------------------------------
-        // AutoCreateMissingGroups（書き込み可能なグループが 0 件）: 計画と実行をそろえる
+        // 書き込み可能なグループが 0 件: プレビューも実行も断り、何も書かない
         // ---------------------------------------------------------------------------------
 
         [Test]
-        public void AutoCreateOn_WithNoWritableGroup_PlanAndExecutionAgree_OnGroupCreationFailed()
+        public void ApplyAll_WithNoWritableGroup_RefusesThePreview_AndWritesNothing()
         {
             foreach (var group in Settings.groups.ToList()) Settings.RemoveGroup(group);
             AddressTellerSettings.AutoCreateMissingGroups = true;
-            _rules = new AddressRuleBase[] { new MissingGroupRule() };
-            Prefab("Foo.prefab");
+            _rules = new AddressRuleBase[] { new NewGroupRule() };
+            var path = Prefab("Foo.prefab");
 
-            var preview = AddressTellerAutomation.Validate();
+            var preview = AddressTellerAutomation.ApplyAll();
 
-            Assert.IsTrue(preview.Issues.Any(i => i.Status == nameof(ValidationStatus.GroupCreationFailed)),
-                "実行（EnsureGroup）が失敗する状態を、計画の段階で GroupWillBeCreated と言わない。");
-            Assert.IsFalse(preview.Issues.Any(i => i.Status == nameof(ValidationStatus.GroupWillBeCreated)));
+            Assert.AreEqual(AddressTellerOutcomes.Refused, preview.Outcome, preview.Message);
+            Assert.AreEqual(AddressTellerRefusalReasons.AddressablesNotConfigured, preview.RefusalReason);
+            StringAssert.Contains("writable group", preview.Message);
+            Assert.AreEqual(0, Settings.groups.Count, "グループを作らない。");
+            Assert.IsFalse(EntryExists(path));
+        }
+
+        [Test]
+        public void ApplyAll_WhenTheLastWritableGroupIsGoneBeforeExecution_RefusesTheExecution_AndWritesNothing()
+        {
+            AddressTellerSettings.AutoCreateMissingGroups = true;
+            _rules = new AddressRuleBase[] { new NewGroupRule() };
+            var path = Prefab("Foo.prefab");
+            var preview = PreviewApply(validateFirst: false);
+
+            // プレビューの後で、書き込み可能なグループが無くなる。2 段階の実行でも前提を確かめ直す。
+            foreach (var group in Settings.groups.ToList()) Settings.RemoveGroup(group);
+            var result = AddressTellerAutomation.ApplyAll(preview.PlanId, validateFirst: false);
+
+            Assert.AreEqual(AddressTellerOutcomes.Refused, result.Outcome, result.Message);
+            Assert.AreEqual(AddressTellerRefusalReasons.AddressablesNotConfigured, result.RefusalReason);
+            Assert.IsFalse(result.WriteStarted);
+            Assert.AreEqual(0, Settings.groups.Count, "グループを作らない。");
+            Assert.IsFalse(EntryExists(path));
         }
 
         // ---------------------------------------------------------------------------------

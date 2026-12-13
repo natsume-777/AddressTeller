@@ -34,6 +34,10 @@ While the version is `0.x`, breaking changes may land in a minor release; each o
   an unexpected exception is `Failed`. Methods must be called on the main thread, and each operation that returns a
   result, except `RefreshAssetDatabase`, takes an optional `detailLimit` that cuts the detail arrays of the result (the counts stay totals; `Truncated` says when something
   was cut).
+  - An operation that evaluates rules (the read operations below that do, `ApplyAll`, `UndoLastApply` and `ClearAll` with
+    scope `Managed`) is `Refused` with `AddressablesNotConfigured`, as a preview and as an execution, in a project whose
+    Addressables settings have no writable group: reading `AddressableAssetSettings.DefaultGroup` would make Addressables
+    create one, and a preview or a read must not write. The menu, the CLI and `AddressTellerService` are not affected.
   - Read operations, which never write: `Validate` (its `Details.CheckExitCode` is the exit code `CheckCLI` returns for
     the same state), `ListUnmatchedAssets`, `PreviewAssets`, `PreviewGroup`, `PreviewRule`, `Explain`, `ListSnapshots`,
     `CompareSnapshots` and `CompareSnapshotWithCurrent`.
@@ -62,25 +66,6 @@ While the version is `0.x`, breaking changes may land in a minor release; each o
 
 ### Changed
 
-- **BREAKING**: When Addressables has no writable group (for example it only has read-only groups), AddressTeller no
-  longer creates a "Default Local Group". `GroupDefault()` is now resolved with the same selection as
-  `AddressableAssetSettings.DefaultGroup` but without its side effects: reading that property creates a group when no
-  writable one exists, and it was read whenever a `GroupDefault()` rule was evaluated (including by `Validate`,
-  `CheckCLI` and the previews) and by the Project Settings page, so a dry run could write to the project. In that state, an
-  asset a `GroupDefault()` rule matches is now reported as `ValidationStatus.DefaultGroupUnavailable` (`IsOk=false`) and
-  nothing is written for it. For a project in that state where a `GroupDefault()` rule matches an asset, `CheckCLI` now exits with
-  code 2 instead of 0 or 1, and `ApplyAllCLI` / `ApplyWithValidateCLI` exit with code 2 instead of 0. `DefaultGroupUnavailable`
-  is blocking, so Apply with Validate (menu and CLI) and `AddressTellerAutomation.ApplyAll` with `validateFirst` true (the
-  default) stop the whole run, not just the affected asset. A project that
-  has at least one writable group is not affected. If you hit this, create a writable group in the Addressables Groups window.
-- **BREAKING**: With `AutoCreateMissingGroups` on and no writable group to copy from (the same state as above), `Apply`
-  can no longer create a missing group, so it reports `ValidationStatus.GroupCreationFailed` and writes nothing for the
-  affected assets; before, it first created a "Default Local Group" to copy from. The dry run now says the same: `Validate`,
-  the menu previews, Explain and `CheckCLI` report `GroupCreationFailed` (`IsOk=false`) instead of
-  `GroupWillBeCreated` (`IsOk=true`, a notice). For a project in that state where a rule naming a group that does not
-  exist matches an asset, `CheckCLI` now exits with code 2 instead of 1, and `ApplyAllCLI` / `ApplyWithValidateCLI` exit with code 2
-  instead of 0. `GroupCreationFailed` is blocking, so Apply with Validate (menu and CLI) and
-  `AddressTellerAutomation.ApplyAll` with `validateFirst` true (the default) stop the whole run, not just the affected asset. Create the group by hand, or a writable group to copy from.
 - `Undo Last Apply` goes back to the latest snapshot in `SnapshotFolder/Auto/` whoever took it. An execution of
   `AddressTellerAutomation.ApplyAll` saves into the same folder, so after one, `Undo Last Apply` from the menu goes back
   only to the state before that run, and the API's snapshots count toward `AutoSnapshotRetention` like the menu's

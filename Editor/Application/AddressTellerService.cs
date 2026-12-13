@@ -204,8 +204,8 @@ namespace AddressTeller.Editor
                 // 書き込むべきかが定義できない（settings.FindAssetEntry は先勝ちで片方を無言で選び、
                 // もう片方は記録に残らないまま消える）。このランでは掃除も含めて何も書き込まず、重複の
                 // 報告だけを返す（RuleEvaluationPipeline.BuildPredictedRunState と同じ判定）。BuildSetup
-                // （Configure() の実行を含む）より前に置く
-                // ——重複を理由にこのランを丸ごと中止する以上、ルール構成の評価のような
+                // （Configure() の実行、GroupDefault() 使用時の DefaultGroup 自動作成を含む）より前に置く
+                // ——重複を理由にこのランを丸ごと中止する以上、ルール構成の評価や DefaultGroup の作成のような
                 // 副作用を先に発生させるべきではなく、RuleConfigureFailed の報告も重複の報告に埋もれさせない。
                 var duplicateAssetEntries = DuplicateAssetEntryDetector.Detect(settings);
                 if (duplicateAssetEntries.Count > 0)
@@ -402,7 +402,7 @@ namespace AddressTeller.Editor
             // ApplyAll と同じ理由（どちらのエントリを対象にすべきか定義できない）で、同一 guid が2つ以上の
             // グループにまたがって存在する状態ではこの実行全体で何もせず戻る。削除系 API は ValidationResult を
             // 返せないため、内容はログで報告する（gate 失敗時と同じ扱い）。ApplyAll と同様、BuildSetup
-            // （Configure() の実行を含む）より前に置く。
+            // （Configure() の実行、DefaultGroup 自動作成を含む）より前に置く。
             var duplicateAssetEntries = DuplicateAssetEntryDetector.Detect(settings);
             if (duplicateAssetEntries.Count > 0)
             {

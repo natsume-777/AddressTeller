@@ -53,7 +53,7 @@ namespace AddressTeller.Editor.Tests
             }
         }
 
-        /// <summary>StubFolder 配下のアセットを GroupDefault() のグループへ入れるルール（書き込み可能なグループが無いと解決できない）。</summary>
+        /// <summary>StubFolder 配下のアセットを GroupDefault() のグループへ入れるルール（書き込み可能なグループが無いと、ルールを評価する操作は断られる）。</summary>
         private sealed class GroupDefaultStubRule : AddressRuleBase
         {
             public override void Configure(IAddressRuleBuilder rules)
@@ -63,9 +63,6 @@ namespace AddressTeller.Editor.Tests
                     .Address(ctx => ctx.FileNameWithoutExtension);
             }
         }
-
-        private static readonly System.Text.RegularExpressions.Regex DefaultGroupUnavailableWarning =
-            new System.Text.RegularExpressions.Regex(@"The default group could not be resolved because there is no writable Addressables group");
 
         private bool _playing;
         private bool _compiling;
@@ -482,12 +479,12 @@ namespace AddressTeller.Editor.Tests
         }
 
         [Test]
-        public void ReadOperations_WithNoWritableGroupAndAGroupDefaultRule_WriteNothing()
+        public void ReadOperations_WithNoWritableGroupAndAGroupDefaultRule_RefuseTheRuleEvaluatingOnes_AndWriteNothing()
         {
             var path = CreatePrefab("A.prefab");
 
             // 書き込み可能なグループが 0 個の構成にする: 基底が作った 2 グループを設定から外し、ReadOnly のグループだけを置く。
-            // settings.DefaultGroup の getter はこの構成でグループを作って保存するので、読み取り系がそれを呼べばここで差になる。
+            // settings.DefaultGroup の getter はこの構成でグループを作って保存するので、ルールを評価する操作はその前に断る。
             var detached = Settings.groups.Where(g => g != null).ToList();
             Settings.groups.Clear();
             Settings.CreateGroup("ReadOnlyGroup", false, true, false, null, typeof(BundledAssetGroupSchema));
@@ -502,30 +499,17 @@ namespace AddressTeller.Editor.Tests
                 AgeFiles();
                 var before = RecordState();
 
-                // 解決できない GroupDefault() は、評価のたびに警告を出す（回数は操作の内部の評価回数しだいなので固定しない）。
-                // Warning は Unity のテストでは失敗にならないので、logMessageReceived で拾い、その警告以外が出たら落とす。
-                var unexpectedLogs = new List<string>();
-                Application.LogCallback onLog = (message, stackTrace, type) =>
-                {
-                    if (!(type == LogType.Warning && DefaultGroupUnavailableWarning.IsMatch(message)))
-                        unexpectedLogs.Add($"{type}: {message}");
-                };
-                List<AddressTellerOperationResult> results;
-                Application.logMessageReceived += onLog;
-                try
-                {
-                    results = RunEveryReadOperation(path, "ReadOnlyGroup", typeof(GroupDefaultStubRule).FullName, snapshotA, snapshotB);
-                }
-                finally
-                {
-                    Application.logMessageReceived -= onLog;
-                }
+                var results = RunEveryReadOperation(path, "ReadOnlyGroup", typeof(GroupDefaultStubRule).FullName, snapshotA, snapshotB);
 
-                foreach (var result in results)
+                // 先頭の 6 つ（Validate / ListUnmatchedAssets / PreviewAssets / PreviewGroup / PreviewRule / Explain）がルールを評価する操作。
+                foreach (var result in results.Take(6))
+                {
+                    Assert.AreEqual(AddressTellerOutcomes.Refused, result.Outcome, result.Operation);
+                    Assert.AreEqual(AddressTellerRefusalReasons.AddressablesNotConfigured, result.RefusalReason, result.Operation);
+                    StringAssert.Contains("writable group", result.Message, result.Operation);
+                }
+                foreach (var result in results.Skip(6))
                     Assert.AreEqual(AddressTellerOutcomes.Executed, result.Outcome, $"{result.Operation}: {result.Message}");
-                Assert.IsEmpty(unexpectedLogs, "想定した警告以外のログが出た。");
-                Assert.IsTrue(results[0].Issues.Any(i => i.Status == nameof(ValidationStatus.DefaultGroupUnavailable)),
-                    "前提: GroupDefault() が解決できない経路を通っている。");
                 AssertNothingWritten(before);
             }
             finally

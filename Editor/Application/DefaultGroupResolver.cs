@@ -4,7 +4,9 @@ using UnityEditor.AddressableAssets.Settings;
 namespace AddressTeller.Editor
 {
     /// <summary>
-    /// GroupDefault() の解決先グループを、副作用なしで求める。
+    /// ファサード（AddressTellerAutomation）の事前検査用に、デフォルトグループが解決できるかを副作用なしで調べる。
+    /// 既存の経路（メニュー・CLI・AddressTellerService・import 時の自動適用・Project Settings）は
+    /// <see cref="AddressableAssetSettings.DefaultGroup"/> をそのまま使い、ここは呼ばない。
     /// </summary>
     internal static class DefaultGroupResolver
     {
@@ -15,8 +17,10 @@ namespace AddressTeller.Editor
         /// </summary>
         /// <remarks>
         /// グループを作らず、m_DefaultGroup も書き換えない。<see cref="AddressableAssetSettings.DefaultGroup"/> の getter は、
-        /// 書き込み可能なグループが 0 個のときに Default Local Group を作成して保存し、参照先が無い／ReadOnly のときは
-        /// m_DefaultGroup を書き換えるため、Plan・Validate・CLI のような「何も書かない」経路から呼べない。
+        /// 書き込み可能なグループが 0 個のときに Default Local Group を作成して保存するため、「何も書かない」はずの
+        /// プレビュー・読み取りの前に、その状態かどうかをここで調べる。
+        /// 既知の穴: m_DefaultGroup の参照先が無い／ReadOnly でも書き込み可能なグループが 1 つ以上あるとき、ここは null を返さないが、
+        /// その後の評価で getter が m_DefaultGroup を書き換えうる（グループは作られない）。これは防げない。
         /// <see cref="AddressableAssetGroup.IsDefaultGroup"/> も内部でその getter を呼ぶので使わない。
         /// 代わりに、副作用のない <see cref="AddressableAssetGroup.Default"/> と
         /// <see cref="AddressableAssetGroup.CanBeSetAsDefault"/> だけで同じ選び方を再現する。
