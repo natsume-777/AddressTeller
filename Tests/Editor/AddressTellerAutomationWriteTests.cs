@@ -1267,6 +1267,37 @@ namespace AddressTeller.Editor.Tests
             Assert.AreEqual(0, warnings.Count(w => w.Contains("removed an Addressables entry")));
         }
 
+        [Test]
+        public void UndoLastApply_LogsEachLabelItTookOffAnEntry_AsAWarning()
+        {
+            _rules = new AddressRuleBase[] { new OwnStubGroupRule() };
+            var guid = GuidOf(Prefab("Labelled.prefab"));
+            var entry = AddEntry(guid, StubGroup, "Labelled", "keep");
+            WriteAutoSnapshotFile(Capture());
+            // 取得後に付いたラベル。戻しは Exact で、スナップショットに無いラベルを外す。
+            entry.SetLabel("extraA", true);
+            entry.SetLabel("extraB", true);
+            var preview = AddressTellerAutomation.UndoLastApply();
+            Assert.AreEqual(AddressTellerOutcomes.Previewed, preview.Outcome, preview.Message);
+
+            var warnings = new List<string>();
+            Application.LogCallback capture = (message, _, type) => { if (type == LogType.Warning) warnings.Add(message); };
+            Application.logMessageReceived += capture;
+            try
+            {
+                AddressTellerAutomation.UndoLastApply(preview.PlanId);
+            }
+            finally
+            {
+                Application.logMessageReceived -= capture;
+            }
+
+            Assert.AreEqual(1, warnings.Count(w => w.Contains("Removed label from entry") && w.Contains("label='extraA'")));
+            Assert.AreEqual(1, warnings.Count(w => w.Contains("Removed label from entry") && w.Contains("label='extraB'")));
+            Assert.AreEqual(2, warnings.Count(w => w.Contains("Removed label from entry")), "外したラベルだけを 1 件ずつ（keep は残る）。");
+            Assert.AreEqual(warnings.Count, warnings.Distinct().Count(), "同じ Warning を二重に出さない。");
+        }
+
         // ---------------------------------------------------------------------------------
         // 部品
         // ---------------------------------------------------------------------------------

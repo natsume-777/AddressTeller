@@ -150,6 +150,8 @@ namespace AddressTeller.Editor
         /// 削除の時点でアセットが戻っていた・取り込み待ちだったエントリは、Items の KeptBecauseExists / KeptBecausePendingImport に載せる。
         /// 消した件数と AppliedChanges は実行の前後の実測の差分（<paramref name="appliedDiff"/>）を使い、操作層の自己申告
         /// （<c>executed.Removed</c>）は Path / Note の補足にだけ使う。
+        /// <see cref="AddressTellerOperationResult.WriteStarted"/> の最終値は、ここでは決めない（呼び出し側の
+        /// <see cref="AutomationTwoStep"/> が、結果ファイルへ Running を書いたかどうかで決める。ここで立てるのは、削除を実行した結果の目印）。
         /// </summary>
         internal static AddressTellerOperationResult FromMissingRepairResult(MissingAssetRepairPlan plan, MissingAssetRepairResult executed, SnapshotDiff appliedDiff, int detailLimit, string requestedPlanId)
         {

@@ -28,6 +28,10 @@ namespace AddressTeller.Editor
         internal static string LabelRemovedFromEntry(string guid, string groupName, string address, string label)
             => $"[AddressTeller] Removed label from entry: guid={guid}, group='{groupName}', address='{address}', label='{label}'";
 
+        /// <summary>削除したスナップショットのファイル 1 件（削除は戻せないので、1 件ずつ残す）。<paramref name="kind"/> は Manual / Auto / Clear。</summary>
+        internal static string SnapshotDeleted(string path, string kind)
+            => $"[AddressTeller] Deleted snapshot file: path='{path}', kind={kind}";
+
         /// <summary>Restore が報告した issue 1 件（管理ウィンドウの Restore と同じ文面）。</summary>
         internal static string RestoreIssue(string issue) => $"[AddressTeller] {issue}";
     }

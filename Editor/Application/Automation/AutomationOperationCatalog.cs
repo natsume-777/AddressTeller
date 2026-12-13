@@ -169,6 +169,17 @@ namespace AddressTeller.Editor
                 Param("planId", "string", "null", "The PlanId of a preview of this operation. null or empty previews."),
                 DetailLimitParam()),
 
+            Op("DeleteSnapshot", CategoryTwoStep, ReturnsResult,
+                "Deletes one snapshot file. Without planId it previews (the file is in Snapshots) and returns a PlanId; with that PlanId it computes the plan again "
+                + "(the path and the file's content) and deletes the file only if it is the same. Addressables is not changed, so PlannedChanges and AppliedChanges stay empty, "
+                + "and no snapshot is taken before it (PreExecutionSnapshotPath stays empty): the deletion cannot be undone, so always confirm with a human first. "
+                + "A path that is not a snapshot file inside the snapshot folder is refused with PathOutOfScope; an automatic snapshot (SnapshotFolder/Auto) is refused with AutoSnapshotProtected, "
+                + "because AddressTeller rotates them. A Clear snapshot (SnapshotFolder/Clear) is the way back from a Clear or a Missing repair: the preview says so in Cautions. "
+                + "A file that does not exist is NoChanges. When the snapshot folder is inside Assets the .meta file is deleted too and the AssetDatabase is not refreshed: call RefreshAssetDatabase afterwards.",
+                Param("path", "string", "", "Absolute path of the snapshot, as returned by ListSnapshots. It must be inside the snapshot folder and follow the snapshot file naming rule (otherwise PathOutOfScope)."),
+                Param("planId", "string", "null", "The PlanId of a preview of this operation with the same path. null or empty previews."),
+                DetailLimitParam()),
+
             Op("GetLastResultJson", CategoryRead, ReturnsString,
                 "Returns the contents of the last-result file as is, so a result whose return value was lost can be recovered. "
                 + "An empty string means no result has been recorded. A file that cannot be read is reported as a Failed result in the text. "

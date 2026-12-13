@@ -1111,6 +1111,34 @@ namespace AddressTeller.Editor.Tests
         }
 
         [Test]
+        public void RemoveEntriesForMissingAssets_AMissingEntryCachedUnderPackages_IsRemoved_WhenNoPackageIsUnresolved()
+        {
+            // Addressables がキャッシュしている旧パスを Packages/ 配下にする（実在の Packages/ を触らずに作る手段が、非公開フィールドの設定だけ）。
+            const string cachedPath = "Packages/com.example.pkg/Gone.prefab";
+            var entry = AddEntry(FakeGuid(7), StubGroup, "PackageGone");
+            var cacheField = typeof(AddressableAssetEntry).GetField("m_cachedAssetPath", System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic);
+            if (cacheField == null) Assert.Inconclusive("AddressableAssetEntry.m_cachedAssetPath が見つからない（Addressables の版差）。Packages/ 配下のキャッシュパスを作れない。");
+            cacheField.SetValue(entry, cachedPath);
+            if (entry.AssetPath != cachedPath) Assert.Inconclusive($"キャッシュパスを設定できなかった（AssetPath = '{entry.AssetPath}'）。");
+
+            // 未解決パッケージは無い（照合は成功し、Names が空）。
+            _packageCheck = UnresolvedPackageCheck.Succeeded(Array.Empty<string>());
+
+            var preview = AddressTellerAutomation.RemoveEntriesForMissingAssets();
+
+            Assert.AreEqual(AddressTellerOutcomes.Previewed, preview.Outcome, preview.Message);
+            var row = preview.PlannedChanges.Entries.Single();
+            Assert.AreEqual(cachedPath, row.Path);
+            Assert.AreEqual("UnderPackages", row.Note);
+
+            var result = AddressTellerAutomation.RemoveEntriesForMissingAssets(preview.PlanId);
+
+            Assert.AreEqual(AddressTellerOutcomes.Executed, result.Outcome, result.Message);
+            Assert.IsNull(Settings.FindAssetEntry(FakeGuid(7)), "未解決パッケージが無ければ、Packages/ 配下の Missing も削除される。");
+            Assert.AreEqual(1, result.AppliedChanges.RemovedCount);
+        }
+
+        [Test]
         public void RemoveEntriesForMissingAssets_WhenThePackageCheckCannotBePerformed_IsNotRefused_AndCarriesTheError()
         {
             var c = BuildMissing();

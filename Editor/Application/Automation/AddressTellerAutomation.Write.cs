@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.IO;
 using System.Linq;
 using UnityEngine;
 
@@ -153,7 +154,9 @@ namespace AddressTeller.Editor
                     {
                         var executed = UndoLastApplyOperation.Execute(ctx.Settings, plan, () => markWriteStarted(null));
                         return (applied, limit) => AutomationResultConverter.FromUndoResult(plan, executed, applied, limit, requested);
-                    }),
+                    },
+                    // 消したエントリの Warning は操作層が消す直前に出す。外したラベルは出さないので、実測の差分から 1 件ずつ（Restore の Exact と同じ）。
+                    logApplied: (_, applied) => LogRemovedLabels(applied)),
                 requested);
         }
 
@@ -351,9 +354,69 @@ namespace AddressTeller.Editor
                     },
                     // 消えたエントリの Warning は、実測の差分から 1 件ずつ（途中で例外が出ても、消えた分は残る）。
                     // 旧パスのキャッシュは、実測の差分に無い補足なので Plan の対象から引く。
-                    logApplied: (plan, applied) => LogRemovedEntries(
-                        applied, plan.Targets.ToDictionary(t => t.Guid ?? string.Empty, t => t.CachedPath ?? string.Empty, StringComparer.Ordinal))),
+                    logApplied: (plan, applied) => LogRemovedEntries(applied, CachedPathsByGuid(plan.Targets))),
                 requested);
+        }
+
+        /// <summary>
+        /// Deletes one snapshot file, in two steps: without <paramref name="planId"/> it is a preview that writes nothing and returns a <c>PlanId</c>
+        /// (the file is in <see cref="AddressTellerOperationResult.Snapshots"/>); with that <c>PlanId</c> the plan is computed again and the file is
+        /// deleted only if it is the same one. Always confirm the preview with a human before executing: the deletion cannot be undone.
+        /// </summary>
+        /// <remarks>
+        /// <para>
+        /// Addressables is not changed, so <see cref="AddressTellerOperationResult.PlannedChanges"/> and
+        /// <see cref="AddressTellerOperationResult.AppliedChanges"/> stay empty, and no snapshot is taken first (the file is the snapshot):
+        /// <c>PreExecutionSnapshotPath</c> stays empty. The plan covers the path and the file's content, so a file that changed after the preview
+        /// is a <c>PlanMismatch</c>. The deleted file is logged as a warning, and each run as one line. The same <c>PlanId</c>, saving and
+        /// last-result file behavior as <see cref="ApplyAll"/> applies; its <c>WriteStarted</c> turns true just before the file is deleted.
+        /// </para>
+        /// <para>
+        /// Refused with <c>PathOutOfScope</c> when <paramref name="path"/> is not a snapshot file inside the snapshot folder, and with
+        /// <c>AutoSnapshotProtected</c> for a file under <c>SnapshotFolder/Auto</c>: automatic snapshots are rotated by AddressTeller (a human can
+        /// delete them in the Snapshot Manager window). A snapshot under <c>SnapshotFolder/Clear</c> is the way back from a Clear or a Missing repair; the
+        /// preview says so in <c>Cautions</c>. A file that cannot be read as a snapshot can still be deleted. It is <c>NoChanges</c> when the file
+        /// does not exist (so a retry after it is gone is safe). When the snapshot folder is inside <c>Assets</c> the <c>.meta</c> file is deleted too; the
+        /// AssetDatabase is not refreshed, so call <see cref="RefreshAssetDatabase"/> afterwards. An open Snapshot Manager window refreshes its list.
+        /// </para>
+        /// </remarks>
+        /// <param name="path">Absolute path of the snapshot, as returned by <see cref="ListSnapshots"/>. It must be inside the snapshot folder and follow the snapshot file naming rule.</param>
+        /// <param name="planId">The <c>PlanId</c> of a preview of this operation with the same <paramref name="path"/>. <c>null</c> or empty previews.</param>
+        /// <param name="detailLimit">Maximum number of elements per detail array. <c>null</c> uses <see cref="AddressTellerOperationResult.DefaultDetailLimit"/>.</param>
+        public static AddressTellerOperationResult DeleteSnapshot(string path, string planId = null, int? detailLimit = null)
+        {
+            var requested = NormalizePlanId(planId);
+            return AutomationGuard.Run(nameof(DeleteSnapshot), AutomationRequirements.Addressables, ctx =>
+            {
+                var folder = AddressTellerSettings.GetSnapshotFolderAbsolutePath();
+
+                if (!AutomationPaths.TryResolveSnapshotPath(path, folder, out var full, out var scopeError))
+                    return AutomationResultConverter.Refused(nameof(DeleteSnapshot), AddressTellerRefusalReasons.PathOutOfScope, scopeError);
+
+                // 自動スナップショットはローテーションが管理する。API からは消さない（人間は管理ウィンドウから消せる）。
+                if (AutomationResultConverter.SnapshotKindOf(full, folder) == AutomationResultConverter.SnapshotKindAuto)
+                    return AutomationResultConverter.Refused(nameof(DeleteSnapshot), AddressTellerRefusalReasons.AutoSnapshotProtected,
+                        $"'{Path.GetFileName(full)}' is an automatic snapshot. AddressTeller rotates them, so they are not deleted through the API.");
+
+                return AutomationTwoStep.Run(
+                    ctx,
+                    Limit(detailLimit),
+                    buildPlan: () => SnapshotDeleteOperation.Plan(full),
+                    toPreview: (plan, limit) => AutomationResultConverter.FromSnapshotDeletePlan(plan, folder, limit),
+                    // Previewed の Plan は、ファイルがあることを確かめて作ってある。実行時に無ければ操作層が NoChanges にする。
+                    hasNothingToExecute: _ => false,
+                    execute: (plan, markWriteStarted) =>
+                    {
+                        // 実行前スナップショットは取らない（消す対象がスナップショット）。削除の直前に Running を書く。Refresh は呼ばない。
+                        var executed = SnapshotDeleteOperation.Execute(plan, () => markWriteStarted(null), refreshAssetDatabase: false);
+                        if (executed.Outcome == SnapshotDeleteOutcome.Deleted)
+                            Debug.LogWarning(EntryRemovalLog.SnapshotDeleted(plan.Path, AutomationResultConverter.SnapshotKindOf(plan.Path, folder)));
+                        // 削除の途中で失敗しても、ファイルは消えているかもしれない。一覧を作り直させる。
+                        if (executed.Outcome == SnapshotDeleteOutcome.Deleted || executed.Outcome == SnapshotDeleteOutcome.WriteFailed)
+                            SnapshotFilesChanged.Notify();
+                        return (applied, limit) => AutomationResultConverter.FromSnapshotDeleteResult(plan, executed, folder, requested);
+                    });
+            }, requested);
         }
 
         // ---------------------------------------------------------------------------------
@@ -378,6 +441,20 @@ namespace AddressTeller.Editor
                 cachedPaths.TryGetValue(entry.Guid ?? string.Empty, out var cachedPath);
                 Debug.LogWarning(EntryRemovalLog.RemovedForMissingAsset(entry.Guid, entry.GroupName, entry.Address, entry.Labels, cachedPath ?? string.Empty));
             }
+        }
+
+        /// <summary>
+        /// Missing 修復の対象の旧パスを GUID から引く表にする。GUID が空・重複していても例外にしない（重複は先頭を採る）。
+        /// </summary>
+        private static Dictionary<string, string> CachedPathsByGuid(IEnumerable<MissingAssetEntry> targets)
+        {
+            var map = new Dictionary<string, string>(StringComparer.Ordinal);
+            foreach (var target in targets)
+            {
+                var guid = target.Guid ?? string.Empty;
+                if (!map.ContainsKey(guid)) map[guid] = target.CachedPath ?? string.Empty;
+            }
+            return map;
         }
 
         /// <summary>

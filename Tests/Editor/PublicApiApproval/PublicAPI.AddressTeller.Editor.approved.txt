@@ -3,6 +3,7 @@ static class AddressTeller.Editor.AddressTellerAutomation
   Method static AddressTeller.Editor.AddressTellerOperationResult ClearAll(System.String planId = null, AddressTeller.Editor.ClearScope scope = Managed, System.Nullable<System.Int32> detailLimit = null)
   Method static AddressTeller.Editor.AddressTellerOperationResult CompareSnapshotWithCurrent(System.String snapshotPath, System.Nullable<System.Int32> detailLimit = null)
   Method static AddressTeller.Editor.AddressTellerOperationResult CompareSnapshots(System.String beforePath, System.String afterPath, System.Nullable<System.Int32> detailLimit = null)
+  Method static AddressTeller.Editor.AddressTellerOperationResult DeleteSnapshot(System.String path, System.String planId = null, System.Nullable<System.Int32> detailLimit = null)
   Method static System.String Describe()
   Method static AddressTeller.Editor.AddressTellerOperationResult Explain(System.Collections.Generic.IReadOnlyList<System.String> paths, System.Nullable<System.Int32> detailLimit = null)
   Method static System.String GetLastResultJson()

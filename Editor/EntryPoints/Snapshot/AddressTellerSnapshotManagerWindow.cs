@@ -45,6 +45,7 @@ namespace AddressTeller.Editor
         private Button _restoreExactBtn;
         private Button _compareWithCurrentBtn;
         private Button _compareWithAnotherBtn;
+        private Button _deleteBtn;
 
         [MenuItem("Tools/AddressTeller/Snapshot/Manage Snapshots...")]
         public static void Open()
@@ -171,6 +172,10 @@ namespace AddressTeller.Editor
             actionsRow.Add(_restoreAdditiveBtn);
             actionsRow.Add(_restoreExactBtn);
             actionsRow.Add(_compareWithCurrentBtn);
+
+            // 確認ダイアログを経て、選択中のスナップショットのファイルを消す（Auto も、人間の操作なので消せる）。
+            _deleteBtn = new Button(DeleteSelected) { text = "Delete" };
+            actionsRow.Add(_deleteBtn);
             root.Add(actionsRow);
 
             _compareWithAnotherBtn = new Button(ToggleCompareMode)
@@ -317,6 +322,7 @@ namespace AddressTeller.Editor
             _restoreAdditiveBtn.SetEnabled(hasSelection && notComparing);
             _restoreExactBtn.SetEnabled(hasSelection && notComparing);
             _compareWithCurrentBtn.SetEnabled(hasSelection && notComparing);
+            _deleteBtn.SetEnabled(hasSelection && notComparing);
             _compareWithAnotherBtn.SetEnabled(hasSelection || _compareMode);
             _compareWithAnotherBtn.text = _compareMode ? "Cancel compare" : "Compare with another snapshot...";
 
@@ -444,6 +450,73 @@ namespace AddressTeller.Editor
                 summary += $"\n\n{issues.Count} issue(s) (see Console for details):\n" + string.Join("\n", issues);
 
             AddressTellerDialogs.s_notify("Restore Snapshot", summary);
+        }
+
+        private void DeleteSelected()
+        {
+            if (!AddressTellerSettings.EnsureLoaded()) return;
+
+            var item = SelectedItem;
+            if (item == null) return;
+
+            // ファイルが消えた（または既に無かった）ときは一覧を作り直す。
+            if (DeleteSnapshot(item)) Refresh();
+        }
+
+        /// <summary>
+        /// 選択したスナップショットのファイルを消すコア処理（Plan → 確認ダイアログ → Execute → ログ・結果通知）。
+        /// 計算と書き込みは <see cref="SnapshotDeleteOperation"/> が担い、ここは確認・通知・ログだけを行う
+        /// （ファサードの DeleteSnapshot と同じ操作層。ファサードと違い、人間の操作なので Auto のスナップショットも消せる）。
+        /// ファイルを消した（または既に無かった）ため一覧を作り直すべきなら true、中止・失敗なら false を返す。
+        /// ダイアログは <see cref="AddressTellerDialogs"/> を通す。テストがウィンドウを開かずに本文・ログ・中止経路を検証できる。
+        /// </summary>
+        internal static bool DeleteSnapshot(SnapshotFileInfo item)
+        {
+            const string title = "Delete Snapshot";
+
+            var plan = SnapshotDeleteOperation.Plan(item.Path);
+            switch (plan.State)
+            {
+                case SnapshotDeletePlanState.NotFound:
+                    AddressTellerDialogs.s_notify(title, $"'{item.FileName}' no longer exists.");
+                    return true;
+
+                case SnapshotDeletePlanState.ReadFailed:
+                    AddressTellerDialogs.s_notify(title, plan.Error);
+                    return false;
+            }
+
+            var kind = AutomationResultConverter.SnapshotKindOf(plan.Path, AddressTellerSettings.GetSnapshotFolderAbsolutePath());
+            var message = $"Delete the snapshot '{item.FileName}'?\n\nThe file is deleted for good. This cannot be undone.";
+            if (kind == AutomationResultConverter.SnapshotKindAuto)
+                message += "\n\nThis is an automatic snapshot. Undo Last Apply restores the latest one.";
+            else if (kind == AutomationResultConverter.SnapshotKindClear)
+                message += "\n\nThis is a Clear snapshot: it is the way back from a Clear or a Missing repair (Restore). Deleting it removes that way back.";
+            if (plan.InsideAssets)
+                message += "\n\nThe snapshot folder is inside Assets, so the .meta file is deleted too and the AssetDatabase is refreshed.";
+
+            if (!AddressTellerDialogs.s_confirm(title, message, "Delete", "Cancel"))
+                return false;
+
+            var result = SnapshotDeleteOperation.Execute(plan);
+            switch (result.Outcome)
+            {
+                case SnapshotDeleteOutcome.NotFound:
+                    AddressTellerDialogs.s_notify(title, $"'{item.FileName}' no longer exists.");
+                    return true;
+
+                case SnapshotDeleteOutcome.WriteFailed:
+                    AddressTellerDialogs.s_notify(title, $"Failed to delete the snapshot.\n\n{result.Error}");
+                    Debug.LogError($"[AddressTeller] Delete Snapshot: Failed to delete the snapshot: {result.Exception}");
+                    // 失敗の途中でファイルだけ消えていることもあるので、一覧は作り直す。
+                    return true;
+
+                case SnapshotDeleteOutcome.PlanNotReady:
+                    return false;
+            }
+
+            Debug.LogWarning(EntryRemovalLog.SnapshotDeleted(plan.Path, kind));
+            return true;
         }
 
         private void CompareWithCurrent()

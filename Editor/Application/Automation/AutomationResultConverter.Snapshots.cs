@@ -68,6 +68,8 @@ namespace AddressTeller.Editor
         /// <summary>
         /// Restore の実行結果。<paramref name="appliedDiff"/> は実行の前後に取ったスナップショットの差分（実測）。
         /// Plan が予告しなかった issue（Addressables に作成を拒否された分など）は Items（RestoreIssue）に載せる。
+        /// <see cref="AddressTellerOperationResult.WriteStarted"/> の最終値は、ここでは決めない（呼び出し側の
+        /// <see cref="AutomationTwoStep"/> が、結果ファイルへ Running を書いたかどうかで決める）。
         /// </summary>
         internal static AddressTellerOperationResult FromRestoreResult(SnapshotRestorePlan plan, SnapshotRestoreResult executed, SnapshotDiff appliedDiff, int detailLimit, string requestedPlanId)
         {
