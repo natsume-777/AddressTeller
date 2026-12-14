@@ -8,7 +8,6 @@
 }
 
 .at-description {
-    font-size: 11px;
     color: rgba(180, 180, 180, 1);
     white-space: normal;
     margin-left: 16px;

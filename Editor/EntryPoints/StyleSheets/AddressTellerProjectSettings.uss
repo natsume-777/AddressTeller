@@ -7,6 +7,16 @@
     padding-right: 8px;
 }
 
+/* root 直下のバナー類は縮めない。長い ScrollView に押されて潰れると中の文字がはみ出す。 */
+.at-ps-banner {
+    flex-shrink: 0;
+}
+
+.at-ps-scroll {
+    flex-grow: 1;
+    flex-shrink: 1;
+}
+
 .at-rule-row {
     margin-top: 2px;
 }
@@ -23,10 +33,6 @@
 .at-rule-row__buttons {
     flex-direction: row;
     margin-left: auto;
-}
-
-.at-managed-group-item {
-    font-size: 11px;
 }
 
 .at-ops-row {

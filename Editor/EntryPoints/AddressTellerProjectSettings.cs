@@ -131,6 +131,17 @@ namespace AddressTeller.Editor
             };
         }
 
+        /// <summary>
+        /// root 直下に並べるバナー（HelpBox）を作る。.at-ps-banner は flex-shrink: 0 を指定する USS クラスで、
+        /// 長い ScrollView に押されて潰れ、中の文字がはみ出すのを防ぐ。
+        /// </summary>
+        private static HelpBox MakeBanner(string text, HelpBoxMessageType type)
+        {
+            var box = new HelpBox(text, type);
+            box.AddToClassList("at-ps-banner");
+            return box;
+        }
+
         private static void BuildUI(string searchContext, VisualElement root)
         {
             // USS ロード
@@ -150,13 +161,13 @@ namespace AddressTeller.Editor
             {
                 // 設定ファイル自体は読めているので、壊れているのはラベル台帳。設定ファイルの復旧ボタンは出さない
                 // （正常な設定を既定値に戻してしまうため）。台帳は削除すれば空の台帳として扱われる。
-                root.Add(new HelpBox(
+                root.Add(MakeBanner(
                     $"{settingsGate.Error} The values below are disabled until the label ledger is fixed or deleted.",
                     HelpBoxMessageType.Error));
             }
             else if (!gateOk)
             {
-                root.Add(new HelpBox(
+                root.Add(MakeBanner(
                     "AddressTeller's settings file could not be loaded (see the Console for details). " +
                     "The values below may not reflect what is currently saved, and are disabled until the " +
                     "file is fixed or recreated.",
@@ -187,11 +198,12 @@ namespace AddressTeller.Editor
                     }
                 })
                 { text = "Back Up Broken File (.bak) and Recreate with Defaults" };
+                recoverButton.AddToClassList("at-ps-banner");
                 root.Add(recoverButton);
             }
             else if (!settingsGate.FileExists)
             {
-                root.Add(new HelpBox(
+                root.Add(MakeBanner(
                     "Showing default values (no settings file exists yet). Changing any value below will create one.",
                     HelpBoxMessageType.Info));
             }
@@ -199,6 +211,7 @@ namespace AddressTeller.Editor
             var overviewCache = GetRuleOverviewCache();
 
             var scroll = new ScrollView();
+            scroll.AddToClassList("at-ps-scroll");
             root.Add(scroll);
 
             var container = new VisualElement();
@@ -288,9 +301,7 @@ namespace AddressTeller.Editor
             {
                 foreach (var groupName in managedGroups)
                 {
-                    var item = new Label(groupName);
-                    item.AddToClassList("at-managed-group-item");
-                    managedFoldout.Add(item);
+                    managedFoldout.Add(new Label(groupName));
                 }
             }
             container.Add(managedFoldout);

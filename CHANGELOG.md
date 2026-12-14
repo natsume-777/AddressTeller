@@ -99,6 +99,8 @@ While the version is `0.x`, breaking changes may land in a minor release; each o
   is reopened with the current content (or, when nothing is left to apply, a message says so). A rule whose address
   depends on something that changes between evaluations, such as the time or a random number, never gives the same plan
   twice, so it cannot be applied from this button.
+- Project Settings page: the default-values notice no longer gets squashed and overlaps the first section when no
+  settings file exists yet; setting descriptions now use the editor's default font size.
 
 ## [0.8.0] - 2026-11-14
 
