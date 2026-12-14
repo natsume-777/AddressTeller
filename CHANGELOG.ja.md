@@ -8,6 +8,8 @@
 
 ## [Unreleased]
 
+## [0.9.0] - 2026-12-15
+
 ### Added
 
 - メニュー `Tools/AddressTeller/Remove Entries for Missing Assets...` を追加した。アセットが存在しなくなった
@@ -64,10 +66,10 @@
 
 ### Changed
 
-- `Undo Last Apply` は、誰が取ったものでも `SnapshotFolder/Auto/` の最新のスナップショットに戻す。
-  `AddressTellerAutomation.ApplyAll` の実行は同じフォルダに保存するので、その後にメニューから `Undo Last Apply` を
-  実行すると、戻る先はその実行の前の状態までになる。API のスナップショットも、メニューのものと同じように
-  `AutoSnapshotRetention`（既定 10）の件数に数えられる。
+- `AddressTellerAutomation.ApplyAll` を使う場合、その実行はメニューの Apply All と同じく `SnapshotFolder/Auto/` に
+  保存し、`Undo Last Apply` は誰が取ったものでもそこの最新のスナップショットに戻す。そのため API の実行の後に
+  メニューから `Undo Last Apply` を実行すると、戻る先はその実行の前の状態までになる。API のスナップショットも、
+  メニューのものと同じように `AutoSnapshotRetention`（既定 10）の件数に数えられる。API を使わないプロジェクトには影響しない。
 - `MaxStaleRemovalsPerRun` は、`PlanId` で確認済みの `AddressTellerAutomation.ApplyAll` を止めない。代わりに
   そのプレビューが件数（`Details.StaleRemovalCount`）と `Details.ExceedsConfiguredLimit` を報告する。この上限は
   対話しない経路の安全弁のままである。
@@ -76,7 +78,7 @@
 
 ### Fixed
 
-- Snapshot Restore と `Undo Last Apply` が、アセットの存在しない GUID のエントリを作り直さなくなった。従来はそうした GUID に対して `CreateOrMoveEntry` を呼んでおり、パスが解決できない場合は `ReadOnly` の placeholder エントリを、削除直後でパスが引ける場合は通常のエントリを作っていた。今後はそのエントリをスキップし、issues に報告する（アセットが戻ったら再度 Restore する旨の一言つき。ディスクにはあるが未インポートのアセットは、Refresh してから再度 Restore するよう促す別の文言で報告する）。Snapshot Manager からの Restore と `Undo Last Apply` は、確認ダイアログの前に `AssetDatabase.Refresh()` を呼ぶ。これは観測できる挙動の変化である。従来は削除済みアセットのエントリを戻していた復元が、そのエントリを残さず、報告に出すようになる。
+- Snapshot Restore と `Undo Last Apply` が、アセットの存在しない GUID のエントリを作り直さなくなった。従来はそうした GUID に対して `CreateOrMoveEntry` を呼んでおり、パスが解決できない場合は `ReadOnly` の placeholder エントリを、削除直後でパスが引ける場合は通常のエントリを作っていた。今後はそのエントリをスキップし、issues に報告する（アセットが戻ったら再度 Restore する旨の一言つき。ディスクにはあるが未インポートのアセットは、Refresh してから再度 Restore するよう促す別の文言で報告する）。Snapshot Manager からの Restore と `Undo Last Apply` は、確認ダイアログの前に `AssetDatabase.Refresh()` を呼ぶ。削除したアセットが戻る前に（たとえば `.meta` ごと取り出し直す前に）復元した場合は、戻った後にもう一度復元する。アセットより先にエントリを作り直すことはしなくなった。公開 API の `AddressTellerSnapshotService.Restore` と `RestoreExactWithRemoval` も同じようにスキップし、返す issues に含める。
 - `Undo Last Apply` の確認ダイアログが、追加・変更されないエントリ（スキップされるもの）まで件数に含めていた。スキップ件数を別行で示すようにした。完了ログも同様に `X of N entries` と表示する。
 - Snapshot Manager の Restore 完了表示が、スキップしたエントリも復元件数に数えていた。`Restored X of N entry/entries` と表示するようにした。
 - 衝突相手のアセットが存在しないアドレスの `DuplicateAddress` メッセージで、その旨を示し、`Tools/AddressTeller/Remove Entries for Missing Assets...` へ誘導するようにした。ディスク上にあるが取り込み前のアセットは、その旨と AssetDatabase を更新するよう促す注記を付ける。
@@ -444,7 +446,7 @@
 ## [0.6.0] - 2026-09-22
 
 _以下の一部の項目はこのバージョンの初回リリース後に訂正されている——何が変わったかは上の
-[Unreleased](#unreleased) を参照。訂正はこの文書のみに関するもので、0.6.0 の実際の挙動は変わっていない。_
+[0.6.1](#061---2026-09-23) の Documentation 節を参照。訂正はこの文書のみに関するもので、0.6.0 の実際の挙動は変わっていない。_
 
 ### Added
 

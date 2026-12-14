@@ -8,6 +8,8 @@ While the version is `0.x`, breaking changes may land in a minor release; each o
 
 ## [Unreleased]
 
+## [0.9.0] - 2026-12-15
+
 ### Added
 
 - `Tools/AddressTeller/Remove Entries for Missing Assets...` menu item. It lists the Addressables entries whose asset
@@ -66,10 +68,10 @@ While the version is `0.x`, breaking changes may land in a minor release; each o
 
 ### Changed
 
-- `Undo Last Apply` goes back to the latest snapshot in `SnapshotFolder/Auto/` whoever took it. An execution of
-  `AddressTellerAutomation.ApplyAll` saves into the same folder, so after one, `Undo Last Apply` from the menu goes back
-  only to the state before that run, and the API's snapshots count toward `AutoSnapshotRetention` like the menu's
-  (10 by default).
+- When you use `AddressTellerAutomation.ApplyAll`, its executions save into `SnapshotFolder/Auto/` like the menu's
+  Apply All, and `Undo Last Apply` goes back to the latest snapshot there whoever took it: after an API run,
+  `Undo Last Apply` from the menu goes back only to the state before that run. The API's snapshots count toward
+  `AutoSnapshotRetention` like the menu's (10 by default). Projects that do not use the API are unaffected.
 - `MaxStaleRemovalsPerRun` does not stop a `PlanId`-confirmed `AddressTellerAutomation.ApplyAll`: its preview reports
   the count (`Details.StaleRemovalCount`) and `Details.ExceedsConfiguredLimit` instead, and the limit stays a safety
   valve for the non-interactive paths.
@@ -83,8 +85,11 @@ While the version is `0.x`, breaking changes may land in a minor release; each o
   resolved, and a normal entry when the asset had only just been deleted. Such entries are now skipped and reported
   in the issues list (with a hint to restore again once the asset is back; an asset that is on disk but not
   imported yet is reported with a different message asking you to refresh and restore again). Restore from the
-  Snapshot Manager and `Undo Last Apply` call `AssetDatabase.Refresh()` before their confirmation dialogs. This is an observable behavior change: a restore that used to bring back an entry for a
-  deleted asset now leaves it out and reports it.
+  Snapshot Manager and `Undo Last Apply` call `AssetDatabase.Refresh()` before their confirmation dialogs. If you
+  restore before a deleted asset is back (for example, before checking it out again together with its `.meta`),
+  restore again once it is back: the entry is no longer recreated ahead of the asset. The public
+  `AddressTellerSnapshotService.Restore` and `RestoreExactWithRemoval` skip such entries the same way and return
+  them in their issues list.
 - The `Undo Last Apply` confirmation dialog counted entries that are skipped (not added or changed) in its totals.
   The skipped count is now shown on a separate line, and its completion log reads `X of N entries` the same way.
 - The Snapshot Manager's Restore completion message counted skipped entries as restored. It now reads
@@ -524,8 +529,8 @@ While the version is `0.x`, breaking changes may land in a minor release; each o
 
 ## [0.6.0] - 2026-09-22
 
-_Several entries below were corrected after this version's initial release — see [Unreleased](#unreleased)
-above for what changed. The corrections only affect this document; 0.6.0's actual behavior is unchanged._
+_Several entries below were corrected after this version's initial release — see the Documentation section of
+[0.6.1](#061---2026-09-23) above for what changed. The corrections only affect this document; 0.6.0's actual behavior is unchanged._
 
 ### Added
 
