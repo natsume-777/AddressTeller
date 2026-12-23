@@ -12,10 +12,11 @@ While the version is `0.x`, breaking changes may land in a minor release; each o
 
 - With Addressables 3.0.0 or later, 0.8.0 and 0.9.0 failed to compile (CS1503). `AddressableAssetEntry.labels` changed from `HashSet<string>` to `ISet<string>` in Addressables 3.0.0. Unity 6000.7 ships Addressables 4.2.0, so it also failed there.
 - With Addressables 4.0.0 or later, groups created by `AutoCreateMissingGroups` did not inherit the Include in Build setting of DefaultGroup, so they were included in the build even when DefaultGroup had it OFF.
+- With Addressables 4.2.0 or later, removing a folder entry also removed the entries of assets that a content update had moved out of that folder into other groups. This happened when `CleanupStaleEntries` removed a folder entry and when `Undo Last Apply` removed one, and the removal was not in the prediction, the `MaxStaleRemovalsPerRun` count, or the log. AddressTeller now removes only the folder's own entry.
 
 ### Verified
 
-- EditMode test suite (2046 tests) passed on Unity 6000.3.28f1 with each of the 19 published Addressables versions from 2.8.1 through 5.0.0, and on Unity 6000.7.0f1 with Addressables 4.2.0.
+- EditMode test suite (2050 tests) passed on Unity 6000.3.28f1 with each of the 19 published Addressables versions from 2.8.1 through 5.0.0, and on Unity 6000.7.0f1 with Addressables 4.2.0.
 
 ## [0.9.0] - 2026-12-15
 

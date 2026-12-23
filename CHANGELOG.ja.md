@@ -12,10 +12,11 @@
 
 - Addressables 3.0.0 以降で、0.8.0 と 0.9.0 がコンパイルエラー（CS1503）になっていた問題を修正した。`AddressableAssetEntry.labels` の型が、Addressables 3.0.0 で `HashSet<string>` から `ISet<string>` に変わったため。Unity 6000.7 は Addressables 4.2.0 を同梱するため、そこでも起きていた。
 - Addressables 4.0.0 以降で、`AutoCreateMissingGroups` が作るグループが DefaultGroup の Include in Build を引き継がず、DefaultGroup 側を OFF にしていてもビルドに含まれていた問題を修正した。
+- Addressables 4.2.0 以降で、フォルダのエントリを削除すると、コンテンツ更新でそのフォルダから別グループへ移したアセットのエントリまで一緒に削除されていた問題を修正した。`CleanupStaleEntries` によるフォルダのエントリの削除と、`Undo Last Apply` によるフォルダのエントリの削除の両方で起きており、この削除は予測にも `MaxStaleRemovalsPerRun` の件数にもログにも現れなかった。AddressTeller は、フォルダ自身のエントリだけを削除するようになった。
 
 ### 検証済み
 
-- EditMode テストスイート（2046 件）は、Unity 6000.3.28f1 で Addressables 2.8.1〜5.0.0 の公開済み全 19 版のそれぞれで、また Unity 6000.7.0f1 で Addressables 4.2.0 で成功した。
+- EditMode テストスイート（2050 件）は、Unity 6000.3.28f1 で Addressables 2.8.1〜5.0.0 の公開済み全 19 版のそれぞれで、また Unity 6000.7.0f1 で Addressables 4.2.0 で成功した。
 
 ## [0.9.0] - 2026-12-15
 

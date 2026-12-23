@@ -329,7 +329,7 @@ namespace AddressTeller.Editor
                         issues.Add(staleRemovals.BuildLimitExceededResult(limit));
                     else
                         // 削除された各エントリは個別に Warning ログ済みのため、戻り値は意図的に破棄する。
-                        _ = staleRemovals.Execute(settings);
+                        _ = staleRemovals.Execute();
                 }
 
                 // 別アセットとのアドレス重複検出。stale 削除の後に行い、削除されたエントリを重複として数えない

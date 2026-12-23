@@ -61,12 +61,12 @@ namespace AddressTeller.Editor
         /// 上限判定は呼び出し側の責務（このメソッドは判定しない）。
         /// </summary>
         /// <returns>削除したエントリの一覧（計画が空なら空リスト）。</returns>
-        public List<ClearedEntry> Execute(AddressableAssetSettings settings)
+        public List<ClearedEntry> Execute()
         {
             var cleared = new List<ClearedEntry>(_targets.Count);
             foreach (var target in _targets)
             {
-                var removed = RemoveLogged(settings, target.Entry, target.Reason);
+                var removed = RemoveLogged(target.Entry, target.Reason);
                 if (removed.HasValue) cleared.Add(removed.Value);
             }
             return cleared;
@@ -75,14 +75,18 @@ namespace AddressTeller.Editor
         /// <summary>
         /// 資産削除への追従など、計画を介さず1件だけ削除する経路用。<see cref="Execute"/> と同じログを出す。
         /// </summary>
-        public static ClearedEntry? RemoveNoMatchingRuleEntry(AddressableAssetSettings settings, AddressableAssetEntry entry)
-            => RemoveLogged(settings, entry, Reason.NoMatchingRule);
+        public static ClearedEntry? RemoveNoMatchingRuleEntry(AddressableAssetEntry entry)
+            => RemoveLogged(entry, Reason.NoMatchingRule);
 
-        /// <returns>削除したエントリ。<c>RemoveAssetEntry</c> が false（実際には削除されなかった）なら null。</returns>
-        private static ClearedEntry? RemoveLogged(AddressableAssetSettings settings, AddressableAssetEntry entry, Reason reason)
+        /// <returns>削除したエントリ。所属グループが無ければ（削除できないので）null。</returns>
+        private static ClearedEntry? RemoveLogged(AddressableAssetEntry entry, Reason reason)
         {
+            // 消せないものを「Removing」と記録しないよう、ログの前に判定する。
+            var group = entry.parentGroup;
+            if (group == null) return null;
+
             var guid = entry.guid;
-            var groupName = entry.parentGroup?.Name ?? "";
+            var groupName = group.Name;
             var labels = entry.labels.OrderBy(l => l, StringComparer.Ordinal).ToList();
             var cleared = new ClearedEntry(guid, entry.address, groupName, labels);
 
@@ -91,7 +95,11 @@ namespace AddressTeller.Editor
             else
                 UnityEngine.Debug.LogWarning($"[AddressTeller] Removing stale entry: guid={guid}, group='{groupName}', address='{entry.address}', path='{entry.AssetPath}' (no longer matched by any rule).");
 
-            return settings.RemoveAssetEntry(guid) ? cleared : (ClearedEntry?)null;
+            // settings.RemoveAssetEntry(guid) だと、Addressables 4.2.0 以降はフォルダのエントリを消したとき、
+            // コンテンツ更新で別グループへ移した配下アセットのエントリまで連鎖して消える。
+            // 対象のエントリだけを消すため、所属グループから直接取り除く。
+            group.RemoveAssetEntry(entry);
+            return cleared;
         }
 
         /// <summary>

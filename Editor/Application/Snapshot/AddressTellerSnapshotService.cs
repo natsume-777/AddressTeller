@@ -414,7 +414,9 @@ namespace AddressTeller.Editor
                 if (entry?.parentGroup == null) continue;
 
                 Debug.LogWarning($"[AddressTeller] Removing entry: guid={guid}, group='{entry.parentGroup.Name}', address='{entry.address}' (undo of last apply).");
-                settings.RemoveAssetEntry(guid);
+                // フォルダのエントリを settings.RemoveAssetEntry(guid) で消すと、Addressables 4.2.0 以降は
+                // 別グループへ移した配下アセットのエントリまで連鎖して消えるため、所属グループから直接消す。
+                entry.parentGroup.RemoveAssetEntry(entry);
             }
 
             return Restore(snapshot, settings, SnapshotRestoreMode.Exact);

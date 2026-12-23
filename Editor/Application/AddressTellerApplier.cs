@@ -323,8 +323,10 @@ namespace AddressTeller.Editor
                 // 対象にした呼び出しでは、両者の ConfigFolder が食い違いこの分岐に到達しうる
                 // （詳細は ValidationStatus.EntryRejectedByAddressables の XML doc を参照）。
                 // NullReferenceException で ApplyAll 全体を止めず、このアセットだけをエラーとして報告する。
+                // settings.RemoveAssetEntry(guid) だと、Addressables 4.2.0 以降は紐付いた別グループの
+                // エントリまで連鎖して消えうるため、このエントリの所属グループから直接消す。
                 if (entry != null)
-                    settings.RemoveAssetEntry(context.Guid);
+                    entry.parentGroup?.RemoveAssetEntry(entry);
 
                 return new ValidationResult(
                     context,
@@ -570,7 +572,7 @@ namespace AddressTeller.Editor
             if (suspendStaleCleanup) return null;
 
             var entry = FindStaleManagedEntry(guid, settings, ownedGroups);
-            return entry == null ? null : StaleRemovalPlan.RemoveNoMatchingRuleEntry(settings, entry);
+            return entry == null ? null : StaleRemovalPlan.RemoveNoMatchingRuleEntry(entry);
         }
 
         /// <summary>
