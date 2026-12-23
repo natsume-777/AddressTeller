@@ -8,6 +8,8 @@
 
 ## [Unreleased]
 
+## [0.9.1] - 2026-12-24
+
 ### Fixed
 
 - Addressables 3.0.0 以降で、0.8.0 と 0.9.0 がコンパイルエラー（CS1503）になっていた問題を修正した。`AddressableAssetEntry.labels` の型が、Addressables 3.0.0 で `HashSet<string>` から `ISet<string>` に変わったため。Unity 6000.7 は Addressables 4.2.0 を同梱するため、そこでも起きていた。

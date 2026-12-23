@@ -8,6 +8,8 @@ While the version is `0.x`, breaking changes may land in a minor release; each o
 
 ## [Unreleased]
 
+## [0.9.1] - 2026-12-24
+
 ### Fixed
 
 - With Addressables 3.0.0 or later, 0.8.0 and 0.9.0 failed to compile (CS1503). `AddressableAssetEntry.labels` changed from `HashSet<string>` to `ISet<string>` in Addressables 3.0.0. Unity 6000.7 ships Addressables 4.2.0, so it also failed there.
