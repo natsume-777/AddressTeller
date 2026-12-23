@@ -382,7 +382,7 @@ namespace AddressTeller.Editor
         /// Ordinal 順で返す（ログ・メッセージを決定的にするため）。該当が無ければ null（毎アセット呼ばれるため
         /// リストを作らない）。Apply と Predict が同じ判定を共有する。
         /// </summary>
-        internal static List<string> FindStaleManagedLabels(HashSet<string> entryLabels, IReadOnlyCollection<string> finalLabels)
+        internal static List<string> FindStaleManagedLabels(IEnumerable<string> entryLabels, IReadOnlyCollection<string> finalLabels)
         {
             List<string> stale = null;
             foreach (var label in entryLabels)

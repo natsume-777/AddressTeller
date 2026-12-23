@@ -8,7 +8,7 @@ ScriptableObject / UI ではなく、コードファーストでルールを定�
 ## 要件
 
 - Unity 6000.0 以降
-- com.unity.addressables 2.8.1 以降
+- com.unity.addressables 2.8.1 以降（2.8.1〜5.0.0 で動作確認済み）
 
 ## インストール
 

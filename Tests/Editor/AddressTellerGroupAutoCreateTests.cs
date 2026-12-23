@@ -4,6 +4,7 @@ using System.Collections.Generic;
 using System.Linq;
 using UnityEditor;
 using UnityEditor.AddressableAssets.Settings;
+using UnityEditor.AddressableAssets.Settings.GroupSchemas;
 using UnityEngine;
 
 namespace AddressTeller.Editor.Tests
@@ -338,6 +339,21 @@ namespace AddressTeller.Editor.Tests
             CollectionAssert.AreEquivalent(
                 defaultGroup.Schemas.Select(s => s.GetType()),
                 group.Schemas.Select(s => s.GetType()));
+        }
+
+        // Addressables 4.0.0 以降は Include in Build がグループ側の値になり、schemasToCopy では写らない。
+        // スキーマの型だけでなく、この値が DefaultGroup から引き継がれることを固定する。
+        [TestCase(false)]
+        [TestCase(true)]
+        public void EnsureGroup_MissingGroup_InheritsIncludeInBuildFromDefaultGroup(bool includeInBuild)
+        {
+            var defaultGroup = _settings.CreateGroup("IncludeInBuildDefault", true, false, false, null, typeof(BundledAssetGroupSchema));
+            defaultGroup.GetSchema<BundledAssetGroupSchema>().IncludeInBuild = includeInBuild;
+
+            var ok = AddressTellerGroupFactory.EnsureGroup(_settings, "IncludeInBuildNew", out var group, out _);
+
+            Assert.IsTrue(ok);
+            Assert.AreEqual(includeInBuild, group.GetSchema<BundledAssetGroupSchema>().IncludeInBuild);
         }
 
         // --- AutoCreateMissingGroups 関連ステータスの IsOk 値そのものの検証 ---

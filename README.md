@@ -9,7 +9,7 @@ Rules are defined code-first, not through ScriptableObjects or Inspector UI.
 ## Requirements
 
 - Unity 6000.0 or later
-- com.unity.addressables 2.8.1 or later
+- com.unity.addressables 2.8.1 or later (verified with versions 2.8.1 through 5.0.0)
 
 ## Installation
 

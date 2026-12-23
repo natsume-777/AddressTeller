@@ -446,6 +446,27 @@ namespace AddressTeller.Editor.Tests
             CollectionAssert.AreEquivalent(new[] { "stale" }, _settings.FindAssetEntry(guid).labels);
         }
 
+        [Test]
+        public void Apply_RemoveOn_SeveralStaleLabelsOnOneEntry_RemovesAllInOrdinalOrder_AndAgreesWithPredict()
+        {
+            // 新しい Addressables では entry.labels が内部の集合をそのまま返す。
+            // 1 つのエントリから複数のラベルを外す経路（列挙しながら変更しない）を固定する。
+            AddressTellerSettings.RemoveStaleManagedLabels = true;
+            AddressTellerLabelLedger.Record(new[] { "b", "a" });
+            var guid = CreateRealPrefabAndGetGuid("SeveralStale");
+            var entry = EntryWithLabels(guid, "b", "a", "manual");
+            var resolution = Winner(new[] { "fresh" });
+
+            var prediction = AddressTellerApplier.Predict(Ctx(guid), resolution, _settings, GroupNames(), new HashSet<string>());
+
+            LogAssert.Expect(LogType.Warning, new Regex("Removing stale managed label.*label='a'"));
+            LogAssert.Expect(LogType.Warning, new Regex("Removing stale managed label.*label='b'"));
+            AddressTellerApplier.Apply(Ctx(guid), resolution, _settings, GroupNames());
+
+            CollectionAssert.AreEquivalent(new[] { "manual", "fresh" }, entry.labels);
+            CollectionAssert.AreEquivalent(prediction.PredictedEntry.Labels, entry.labels);
+        }
+
         // --- 除去を止める条件: ルール例外・呼び出し側の停止指示 ---
 
         private AddressResolution WinnerWithLabelOnlyRuleError(string[] candidateLabels) =>

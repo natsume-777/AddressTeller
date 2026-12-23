@@ -1,4 +1,5 @@
 using UnityEditor.AddressableAssets.Settings;
+using UnityEditor.AddressableAssets.Settings.GroupSchemas;
 using UnityEngine;
 
 namespace AddressTeller.Editor
@@ -46,6 +47,7 @@ namespace AddressTeller.Editor
             {
                 group = settings.CreateGroup(groupName, setAsDefaultGroup: false, readOnly: false, postEvent: true,
                     schemasToCopy: defaultGroup.Schemas);
+                CopyIncludeInBuild(defaultGroup, group);
                 Debug.LogWarning($"[AddressTeller] Auto-created group '{groupName}' (copied from DefaultGroup '{defaultGroup.Name}').");
                 failureReason = null;
                 return true;
@@ -59,6 +61,24 @@ namespace AddressTeller.Editor
                 group = null;
                 return false;
             }
+        }
+
+        /// <summary>
+        /// DefaultGroup の Include in Build を新しいグループへ写す。Addressables 4.0.0 以降はこの値が
+        /// グループ側に移り、CreateGroup の schemasToCopy では写らない（新規グループは既定の true になる）。
+        /// BundledAssetGroupSchema.IncludeInBuild は全版で public で、4.0.0 以降はグループの値への転送になるため、
+        /// 版ごとの分岐なしに同じコードで写せる（2.x/3.x ではスキーマの複製で同値が入っており、結果は変わらない）。
+        /// DefaultGroup に BundledAssetGroupSchema が無い場合は何もしない。
+        /// </summary>
+        private static void CopyIncludeInBuild(AddressableAssetGroup source, AddressableAssetGroup target)
+        {
+            var sourceSchema = source.GetSchema<BundledAssetGroupSchema>();
+            var targetSchema = target.GetSchema<BundledAssetGroupSchema>();
+            if (sourceSchema == null || targetSchema == null)
+                return;
+
+            if (targetSchema.IncludeInBuild != sourceSchema.IncludeInBuild)
+                targetSchema.IncludeInBuild = sourceSchema.IncludeInBuild;
         }
     }
 }
