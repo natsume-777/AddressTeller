@@ -1117,9 +1117,12 @@ namespace AddressTeller.Editor.Tests
             const string cachedPath = "Packages/com.example.pkg/Gone.prefab";
             var entry = AddEntry(FakeGuid(7), StubGroup, "PackageGone");
             var cacheField = typeof(AddressableAssetEntry).GetField("m_cachedAssetPath", System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic);
-            if (cacheField == null) Assert.Inconclusive("AddressableAssetEntry.m_cachedAssetPath が見つからない（Addressables の版差）。Packages/ 配下のキャッシュパスを作れない。");
+            // 見つからない・反映されないのは Addressables の版差（内部実装の変更）。隠さず失敗にして、直す場所を示す。
+            if (cacheField == null) Assert.Fail("AddressableAssetEntry.m_cachedAssetPath（非公開フィールド）が見つからない。この Addressables の版ではキャッシュの持ち方が変わっている。" +
+                "AddressableAssetEntry.AssetPath のソースを見て、Packages/ 配下のキャッシュパスを作る手段をこのテストで直すこと。");
             cacheField.SetValue(entry, cachedPath);
-            if (entry.AssetPath != cachedPath) Assert.Inconclusive($"キャッシュパスを設定できなかった（AssetPath = '{entry.AssetPath}'）。");
+            if (entry.AssetPath != cachedPath) Assert.Fail($"m_cachedAssetPath を設定しても AssetPath に反映されなかった（AssetPath = '{entry.AssetPath}'）。" +
+                "この Addressables の版では AssetPath の求め方が変わっている。AddressableAssetEntry.AssetPath のソースを見て、このテストのキャッシュパスの作り方を直すこと。");
 
             // 未解決パッケージは無い（照合は成功し、Names が空）。
             _packageCheck = UnresolvedPackageCheck.Succeeded(Array.Empty<string>());

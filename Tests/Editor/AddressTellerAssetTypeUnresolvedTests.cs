@@ -201,7 +201,7 @@ namespace AddressTeller.Editor.Tests
             AssetDatabase.ImportAsset(MissingScriptAssetPath, ImportAssetOptions.ForceSynchronousImport);
 
             RuleEvaluationPipeline.BuildContext(MissingScriptAssetPath, out var notice);
-            // 再現しない場合は Inconclusive ではなく失敗にする（Inconclusive は green 判定をすり抜けるため）。
+            // 再現しない場合は Inconclusive ではなく失敗にする。Inconclusive は終了コードが失敗と同じになるのに、原因が示されないため。
             Assert.IsNotNull(notice,
                 "この Unity では、存在しないスクリプトを参照する ScriptableObject でも GetMainAssetTypeAtPath が型を解決してしまう。" +
                 "型未解決の再現アセットを別の種類に差し替える必要がある。");

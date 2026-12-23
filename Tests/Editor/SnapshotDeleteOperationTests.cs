@@ -141,6 +141,11 @@ namespace AddressTeller.Editor.Tests
         [Test]
         public void Execute_WhenTheFileCannotBeDeleted_ReturnsWriteFailedInsteadOfThrowing()
         {
+            // 開いたままのファイルを消せないのは Windows の挙動。他の OS は消せてしまい、このテストの前提が成り立たないので、
+            // 結果を見る前に理由つきで Ignore する。Windows で想定外に消せた場合は、下のアサーションで失敗させる（隠さない）。
+            if (UnityEngine.Application.platform != UnityEngine.RuntimePlatform.WindowsEditor)
+                Assert.Ignore("開いたままのファイルを消せないのは Windows の挙動。Windows 以外ではこのテストの前提（削除に失敗する状態）を作れない。");
+
             var path = WriteValidSnapshot("AddressTellerSnapshot_Locked.json");
             var plan = SnapshotDeleteOperation.Plan(path);
 
@@ -157,10 +162,8 @@ namespace AddressTeller.Editor.Tests
                     Assert.Fail($"例外を投げず、結果で返すこと: {e}");
                 }
 
-                if (result.Outcome == SnapshotDeleteOutcome.Deleted)
-                    Assert.Inconclusive("このプラットフォームは開いているファイルも消せる。");
-
-                Assert.AreEqual(SnapshotDeleteOutcome.WriteFailed, result.Outcome);
+                Assert.AreEqual(SnapshotDeleteOutcome.WriteFailed, result.Outcome,
+                    "Windows では、開いたままのファイルは消せず WriteFailed になる。Deleted なら前提が崩れている。");
                 Assert.IsNotEmpty(result.Error);
                 Assert.IsNotNull(result.Exception);
             }

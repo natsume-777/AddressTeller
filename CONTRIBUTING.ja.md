@@ -54,5 +54,14 @@ AddressTeller への変更を行う前に、設計上の判断やテストの書
 
 ## テストの実行
 
-Unity Editor でこのプロジェクトを開き、Test Runner の EditMode を実行してください。
-正常終了時は skip 2・fail 0 になります。
+Unity Editor でこのプロジェクトを開いて Test Runner の EditMode を実行するか、コマンドラインから実行してください。
+正常な実行では failed が 0、inconclusive が 0 です。コマンドラインでは終了コードだけで判断せず、終了コードが 0 であることに加えて、
+結果 XML の `<test-run>` の `result` 属性が `Failed` で始まらないことを確かめてください。汚染チェック（アセンブリ全体の
+`SetUpFixture` の `OneTimeTearDown`）が失敗しても終了コードは 0 のままで、結果 XML にだけ出ます。終了コードが 0 以外なのは、
+失敗したテストがあるか、inconclusive のテストがあるか、テストが実行される前に止まった場合（コンパイルエラーなど）です。失敗したテスト名は結果ファイルに出ます。
+
+前提が環境で成り立たないテストは Ignore（skipped と表示）になります。Ignore は終了コードに影響せず、理由は結果に表示されます。
+
+- 開いたままのファイルで削除を失敗させるテスト（`AddressTellerAutomationSnapshotDeleteTests` の 3 件、`SnapshotDeleteOperationTests` の 1 件）は、Windows 以外では Ignore になります。Windows 以外では開いたファイルも削除できるためです。
+
+そのため、Ignore の件数は環境で変わります。固定の件数と比べないでください。

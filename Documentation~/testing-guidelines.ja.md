@@ -27,5 +27,6 @@ AddressTeller のテスト（EditMode）を書く・レビューする際に守�
 - **設定の永続化を触るテストは、他のテストへ影響を漏らさない**: 設定ファイルを直接操作するテストは、まず `AddressTellerSettingsAsset.FilePathOverride`（テスト専用シーム）でテスト専用の一時パスへ切り替え、`TearDown` で `FilePathOverride` を元の値へ戻し `AddressTellerSettingsAsset.ResetInMemoryState()` を呼び、作成した一時ファイルを削除すること。`AddressTellerAddressablesPollutionGuard` がテストアセンブリ全体でこのシームを一時パスへ切り替え、終了後に本番ファイルのバイト列をそのまま復元する安全網を備えているが、個々のテストはそれだけに頼らず、自分専用の一時パスを使い後始末まで行うこと。
 - **ルール評価の振る舞いは `RuleInspector.Evaluate`/`Verify` でテストし、dry-run との一致を保つ**: どのルールが勝つか、どのラベルが書かれるか、何を競合とみなすか、といったテストは、勝者決定をテスト内で再実装せず、期待値表で `RuleInspector`（`Tests/Editor/RuleInspectorEvaluateTests.cs`）を駆動すること。同じファイルの `RuleInspectorDryRunConsistencyTests` が、同じルール・同じアセットで `RuleInspector.Evaluate` と `AddressTellerApplier.Predict` を突き合わせている。新しい種類の結果を足すときは、それを引き起こすアセットをこの突き合わせに加える。
 - **テスト内で差し替えた静的なシームは必ず戻す**: テスト内で差し替えた静的なシーム（`FolderGuidResolver.Resolver` など）は `finally`/`TearDown` で必ず戻すこと。
+- **テストで `Assert.Inconclusive` / `Assume.That` を使わない**: Unity Test Framework は、Inconclusive のテストが 1 件でもあると失敗と同じ非 0 の終了コードを返す。コマンドラインで実行したとき、本当の失敗と見分けがつかなくなる。環境によらず必ず何かを検証する形に書く。期待値を環境から導く（例: Addressables の設定が無いプロジェクトでは、Addressables 本体と同じく null と突き合わせる）か、環境に依存しない書き方にする。前提が満たせない場合（例: Windows にしか無い挙動）は、冒頭で `Assert.Ignore("<理由>")` にする。Ignore は終了コードに影響しない。結果が出た後に、それを隠すために `Assert.Ignore` を使わない。Addressables へのリフレクションで対象が見つからないのは検知したい版差なので、何が見つからず何を直すかを書いた `Assert.Fail` にする。
 
-EditMode テスト実行時、環境要因で2件 skip となるのが正常な状態。
+Ignore になる条件は [CONTRIBUTING.ja.md](../CONTRIBUTING.ja.md#テストの実行) にまとめている。

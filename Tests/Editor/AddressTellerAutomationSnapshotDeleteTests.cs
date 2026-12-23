@@ -547,10 +547,18 @@ namespace AddressTeller.Editor.Tests
         private static FileStream HoldOpenWithoutDeleteShare(string path)
             => new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.Read);
 
+        // 開いたままのファイルを消せないのは Windows の挙動なので、他の OS では前提が成り立たない。理由つきで Ignore する
+        // （Assume は Inconclusive になり、終了コードが失敗扱いになるため使わない）。
+        private static void IgnoreUnlessWindows()
+        {
+            if (Application.platform != RuntimePlatform.WindowsEditor)
+                Assert.Ignore("開いたままのファイルを消せないのは Windows の挙動。Windows 以外ではこのテストの前提（削除に失敗する状態）を作れない。");
+        }
+
         [Test]
         public void Execute_WhenTheDeletionFails_IsFailed_WithRunningThenFailedInTheResultFile_AndSavesNothing()
         {
-            Assume.That(Application.platform, Is.EqualTo(RuntimePlatform.WindowsEditor), "開いたままのファイルを消せないのは Windows の挙動。");
+            IgnoreUnlessWindows();
             var path = WriteSnapshot(null, "AddressTellerSnapshot_Locked.json");
             var preview = Preview(path);
             var saved = new List<UnityEngine.Object>();
@@ -592,7 +600,7 @@ namespace AddressTeller.Editor.Tests
         [Test]
         public void Execute_WhenOnlyTheMetaFileCannotBeDeleted_StillLogsTheDeletedFile_AndIsFailed()
         {
-            Assume.That(Application.platform, Is.EqualTo(RuntimePlatform.WindowsEditor), "開いたままのファイルを消せないのは Windows の挙動。");
+            IgnoreUnlessWindows();
             var folder = UseSnapshotFolderInsideAssets();
             FileStream held = null;
             try
@@ -736,7 +744,7 @@ namespace AddressTeller.Editor.Tests
         [Test]
         public void Window_Delete_WhenOnlyTheMetaFileCannotBeDeleted_StillLogsTheDeletedFile()
         {
-            Assume.That(Application.platform, Is.EqualTo(RuntimePlatform.WindowsEditor), "開いたままのファイルを消せないのは Windows の挙動。");
+            IgnoreUnlessWindows();
             var folder = UseSnapshotFolderInsideAssets();
             FileStream held = null;
             try

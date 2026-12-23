@@ -250,7 +250,7 @@ namespace AddressTeller.Editor.Tests
         }
 
         // Addressables 本体の internal メソッドと結果を突き合わせ、Addressables のアップデートで
-        // 除外条件がずれた場合に検知できるようにする。メソッドが見つからない場合は Inconclusive で skip する。
+        // 除外条件がずれた場合に検知できるようにする。メソッドが見つからない場合は、版差の検知として Assert.Fail にする。
         // ConfigFolder の判定は境界なしの前方一致で本体に揃えたため、ここでは configFolder を使わない
         // パスのみを対象にする（ConfigFolder 自体の突き合わせは
         // IsPathValidForAddressablesEntry_ConfigFolder_MatchesAddressables で別途行う。実プロジェクトの
@@ -275,16 +275,7 @@ namespace AddressTeller.Editor.Tests
         [TestCase("Assets/Foo.CS")]
         public void IsPathValidForAddressablesEntry_MatchesAddressablesInternalImplementation(string path)
         {
-            var method = typeof(AddressableAssetSettings).Assembly
-                .GetType("UnityEditor.AddressableAssets.Settings.AddressableAssetUtility")
-                ?.GetMethod("IsPathValidForEntry", System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Static);
-
-            if (method == null)
-            {
-                Assert.Inconclusive("AddressableAssetUtility.IsPathValidForEntry not found via reflection; " +
-                    "the Addressables version in this project may have changed its internal layout.");
-                return;
-            }
+            var method = FindAddressablesIsPathValidForEntry();
 
             var addressablesResult = (bool)method.Invoke(null, new object[] { path });
             var atResult = AssetFilter.IsPathValidForAddressablesEntry(path, null);
@@ -293,44 +284,62 @@ namespace AddressTeller.Editor.Tests
                 $"AddressTeller's ported judgement diverged from Addressables' internal IsPathValidForEntry for '{path}'.");
         }
 
-        // ConfigFolder の判定を実プロジェクトの AddressableAssetSettingsDefaultObject.Settings.ConfigFolder に
-        // 対して突き合わせる。ConfigFolder 自体・隣接フォルダの両方とも境界なしの前方一致で判定するようになった
-        // ため、この2ケースだけは上の代表パス表と分離して実プロジェクト設定ありきで検証する。
-        // 実プロジェクトに Addressables 設定が無い環境（AddressableAssetSettingsDefaultObject.Settings が null）
-        // では検証しようがないため Inconclusive で skip する。
+        // Addressables 本体の internal な IsPathValidForEntry を、リフレクションで取得する。見つからないときは
+        // Addressables の版差で内部実装が変わったことを示すので、何を直すかを書いた Assert.Fail にする
+        // （Inconclusive は終了コードを失敗扱いにしつつ原因を隠すため使わない）。
+        // 将来 public になっても見つかるよう Public も含める。
+        private static System.Reflection.MethodInfo FindAddressablesIsPathValidForEntry()
+        {
+            const string typeName = "UnityEditor.AddressableAssets.Settings.AddressableAssetUtility";
+            var type = typeof(AddressableAssetSettings).Assembly.GetType(typeName);
+            if (type == null)
+            {
+                Assert.Fail($"Addressables の内部型 {typeName} が見つからない。この Addressables の版では型名または名前空間が変わっている。" +
+                    "AssetFilter.IsPathValidForAddressablesEntry の移植元の場所を調べ直し、このテストの typeName を直すこと。");
+            }
+
+            var method = type.GetMethod("IsPathValidForEntry",
+                System.Reflection.BindingFlags.Public | System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Static,
+                null, new[] { typeof(string) }, null);
+            if (method == null)
+            {
+                Assert.Fail($"{typeName}.IsPathValidForEntry(string) が見つからない（static で string 1 引数のものを Public / NonPublic の両方で探した）。" +
+                    "この Addressables の版では除外判定のメソッド名か引数が変わっている。" +
+                    "AssetFilter.IsPathValidForAddressablesEntry を移植元に合わせて見直し、このテストの探索条件を直すこと。");
+            }
+
+            return method;
+        }
+
+        // ConfigFolder の判定を、Addressables 本体が実際に見る設定に対して突き合わせる。
+        // 本体の IsPathValidForEntry は「SettingsExists なら AddressableAssetSettingsDefaultObject.Settings、
+        // でなければ null」の ConfigFolder で除外するので（2.8.1〜5.0.0 のどの版も同じ式）、テスト側も同じ式で
+        // ConfigFolder を決める。設定がある環境では実プロジェクトの ConfigFolder、無い環境では null
+        // （本体は何も除外しない）と突き合わせる。どちらの環境でも検証でき、設定の差し替えは要らない。
+        // ConfigFolder 自体・隣接フォルダの両方とも境界なしの前方一致で判定するため、上の代表パス表と分離している。
         [Test]
         public void IsPathValidForAddressablesEntry_ConfigFolder_MatchesAddressables()
         {
-            var method = typeof(AddressableAssetSettings).Assembly
-                .GetType("UnityEditor.AddressableAssets.Settings.AddressableAssetUtility")
-                ?.GetMethod("IsPathValidForEntry", System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Static);
+            var method = FindAddressablesIsPathValidForEntry();
 
-            if (method == null)
-            {
-                Assert.Inconclusive("AddressableAssetUtility.IsPathValidForEntry not found via reflection; " +
-                    "the Addressables version in this project may have changed its internal layout.");
-                return;
-            }
-
-            var settings = AddressableAssetSettingsDefaultObject.Settings;
-            if (settings == null)
-            {
-                Assert.Inconclusive("No AddressableAssetSettings is configured in this project; " +
-                    "cannot verify ConfigFolder parity against the real settings object.");
-                return;
-            }
+            var settings = AddressableAssetSettingsDefaultObject.SettingsExists
+                ? AddressableAssetSettingsDefaultObject.Settings
+                : null;
 
             // settings.ConfigFolder はそのまま(移植元と同じ生の区切り文字)で使う。移植元の
             // IsPathValidForEntry は受け取ったパスを OS のパス区切りへ変換してから ConfigFolder と比較するため、
             // ここで作るパスも settings.ConfigFolder と同じ区切り文字で連結しておけば、どちらの区切り文字の
-            // 環境でも正しく前方一致する。
-            var rawConfigFolder = settings.ConfigFolder;
+            // 環境でも正しく前方一致する。設定が無い環境では既定の ConfigFolder をプローブ用の基点にだけ使い、
+            // AddressTeller 側へは null（除外しない）を渡す。
+            var rawConfigFolder = settings != null
+                ? settings.ConfigFolder
+                : AddressableAssetSettingsDefaultObject.kDefaultConfigFolder.Replace('/', System.IO.Path.DirectorySeparatorChar);
             var underConfigFolderPath = rawConfigFolder + System.IO.Path.DirectorySeparatorChar + "AddressTellerConfigFolderProbe.asset";
             var adjacentFolderPath = rawConfigFolder + "_Backup" + System.IO.Path.DirectorySeparatorChar + "AddressTellerConfigFolderProbe.asset";
 
             // AddressTeller 側はフォワードスラッシュ正規化済みのパス・ConfigFolder を受け取る契約
             // (RuleEvaluationPipeline.BuildSetup が settings.ConfigFolder を正規化してから渡す)。
-            var atConfigFolder = rawConfigFolder.Replace('\\', '/');
+            var atConfigFolder = settings != null ? rawConfigFolder.Replace('\\', '/') : null;
 
             foreach (var path in new[] { underConfigFolderPath, adjacentFolderPath })
             {

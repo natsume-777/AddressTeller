@@ -82,5 +82,16 @@ breaking change (see [Compatibility Policy](Documentation~/compatibility.md)).
 
 ## Running Tests
 
-Open this project in the Unity Editor and run EditMode tests via the Test Runner.
-A normal run results in skip 2 / fail 0.
+Open this project in the Unity Editor and run the EditMode tests in the Test Runner, or run them from the command line.
+A healthy run has 0 failed and 0 inconclusive. On the command line, check two things, not the exit code alone:
+the exit code is 0, and the `result` attribute of `<test-run>` in the result XML does not start with `Failed`.
+The pollution check (the `OneTimeTearDown` of the assembly-wide `SetUpFixture`) can fail while the exit code stays 0,
+and only the result XML shows it. A non-zero exit code means a test failed, a test was inconclusive, or the run stopped before any test ran
+(for example a compile error); the failed test names are in the result file.
+
+Some tests are ignored (shown as skipped) when their precondition cannot hold in the environment.
+An ignored test does not affect the exit code, and its reason is shown in the result:
+
+- Tests that hold a file open to make its deletion fail (3 in `AddressTellerAutomationSnapshotDeleteTests`, 1 in `SnapshotDeleteOperationTests`) are ignored on anything other than Windows, where an open file can still be deleted.
+
+The number of ignored tests therefore depends on the environment; do not compare it against a fixed count.

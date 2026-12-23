@@ -11,11 +11,17 @@ namespace AddressTeller.Editor
     /// <summary>Menu items under Tools/AddressTeller for the interactive Apply/Validate/Clear workflow, plus their CLI counterparts.</summary>
     public static class AddressTellerMenu
     {
+        /// <summary>
+        /// ApplyAll / Validate が読む Addressables 設定。無ければ null。
+        /// テストが設定の無い状態を、実プロジェクトの設定に触れずに作るための差し替え口。
+        /// </summary>
+        internal static Func<AddressableAssetSettings> s_getAddressableSettings = () => AddressableAssetSettingsDefaultObject.Settings;
+
         /// <summary>Applies all enabled rules to every asset in the project without a preceding Validate pass.</summary>
         [MenuItem("Tools/AddressTeller/Apply All")]
         public static void ApplyAll()
         {
-            var settings = AddressableAssetSettingsDefaultObject.Settings;
+            var settings = s_getAddressableSettings();
             if (settings == null)
             {
                 Debug.LogError("[AddressTeller] AddressableAssetSettings not found. Please initialize Addressables.");
@@ -334,7 +340,7 @@ namespace AddressTeller.Editor
         {
             if (!AddressTellerSettings.EnsureLoaded()) return;
 
-            var settings = AddressableAssetSettingsDefaultObject.Settings;
+            var settings = s_getAddressableSettings();
             if (settings == null)
             {
                 Debug.LogError("[AddressTeller] AddressableAssetSettings not found. Please initialize Addressables.");

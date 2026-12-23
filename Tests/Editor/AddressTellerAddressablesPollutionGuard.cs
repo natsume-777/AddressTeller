@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.IO;
 using System.Linq;
+using System.Text.RegularExpressions;
 using NUnit.Framework;
 using UnityEditor;
 using UnityEditor.AddressableAssets;
@@ -22,7 +23,7 @@ namespace AddressTeller.Editor.Tests
     /// ApplyAll（CleanupStaleEntries 等）が走ってしまうことを防ぐ。
     /// テストアセンブリ内のどこかで isPersisted: true な AddressableAssetSettings.Create を
     /// 呼んでしまった場合などに、本番設定への副作用（sortOrder への余分な GUID 追加、
-    /// m_GroupAssets への {fileID: 0} 残骸、m_currentHash のリセット、グループ内 entries の増減、
+    /// m_GroupAssets への {fileID: 0} 残骸、グループ内 entries の増減、
     /// ProjectSettings/AddressTellerSettings.json への意図しない書き込み等）を検出する。
     /// </summary>
     [SetUpFixture]
@@ -438,6 +439,24 @@ namespace AddressTeller.Editor.Tests
             }
         }
 
+        // Addressables 4.1.0 より前は、遅延計算のキャッシュ m_currentHash が設定アセットにシリアライズされる。
+        // 0 の状態で始まると FindAssetEntry のような読み取りだけで計算値が入り、設定は何も変わっていないのに JSON が変わる。
+        // これを汚染とみなすと、復元がディスク上の正しい値を 0 で上書きし、以後も毎回失敗する。
+        // 4.1.0 以降はシリアライズされない。
+        private static readonly Regex CurrentHashPattern = new(
+            "(\"m_currentHash\":\\{\"serializedVersion\":\"2\",\"Hash\":\")[0-9a-f]{32}(\"\\})", RegexOptions.CultureInvariant);
+
+        /// <summary>
+        /// 比較用に、m_currentHash のハッシュ値だけを固定値へ置き換えた JSON を返す。項目が無い、または想定の形でない
+        /// ときは入力をそのまま返す（検出が厳しい側に倒れる）。復元には正規化前の JSON を使うこと。
+        /// </summary>
+        internal static string NormalizeForComparison(string json)
+        {
+            if (string.IsNullOrEmpty(json))
+                return json;
+            return CurrentHashPattern.Replace(json, "${1}00000000000000000000000000000000${2}");
+        }
+
         /// <summary>
         /// 対象オブジェクトをベースラインの JSON と比較する。差分があれば復元してログ警告を出し true を返す。
         /// 対象オブジェクトが null（Addressables 未構成環境）、またはベースライン未取得の場合は何もせず false を返す。
@@ -457,6 +476,9 @@ namespace AddressTeller.Editor.Tests
 
             var jsonAfter = EditorJsonUtility.ToJson(target);
             if (jsonAfter == jsonBefore)
+                return false;
+            // 差がハッシュのキャッシュだけなら汚染ではない（NormalizeForComparison を参照）。
+            if (NormalizeForComparison(jsonAfter) == NormalizeForComparison(jsonBefore))
                 return false;
 
             Debug.LogWarning($"[AddressTeller] EditMode テストの実行により {assetLabel} が変更されたため、ベースラインに復元します。");
